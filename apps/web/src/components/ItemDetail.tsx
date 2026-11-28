@@ -6,6 +6,7 @@ import type { SearchRecord } from '../search.js';
 import { ActionIcon } from './ActionIcon.js';
 import { RoomMap } from './RoomMap.js';
 import { ItemPhoto } from './ItemPhoto.js';
+import { RepairReport } from './RepairReport.js';
 
 interface Props {
   record: SearchRecord;
@@ -110,6 +111,11 @@ export function ItemDetail({ record, onClose, onEdit, locations = record.locatio
           </>
         )}
       </div>
+      {item.kind === 'equipment' ? (
+        <div className="repair">
+          <RepairReport itemId={item.id} itemName={item.name} />
+        </div>
+      ) : null}
     </article>
   );
 }

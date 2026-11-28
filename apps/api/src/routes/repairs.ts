@@ -1,0 +1,96 @@
+import { Router } from 'express';
+import {
+  assignLocationIdentities,
+  createRepairSchema,
+  getLocationPath,
+  isRetired,
+  updateRepairSchema,
+} from '@garage/shared';
+
+import { requireStaff } from '../auth.js';
+import { asyncHandler, rateLimit } from '../middleware.js';
+import { composeRepairNotification, type RepairNotifier } from '../notifications.js';
+import type { CatalogRepository } from '../repository/catalog-repository.js';
+
+/**
+ * Repair reports. Anyone can report a problem with equipment; volunteers are
+ * notified, and staff track the repair in Manage. Reports never change the
+ * item: staff decide whether to mark it out for repair.
+ */
+export function repairRoutes(
+  repository: CatalogRepository,
+  notifier: RepairNotifier,
+  options: { appUrl?: string },
+): Router {
+  const router = Router();
+
+  router.post(
+    '/repairs',
+    // Every report notifies volunteers, so cap how fast one client can send them.
+    rateLimit({ windowMs: 10 * 60_000, max: 10 }),
+    asyncHandler(async (req, res) => {
+      const parsed = createRepairSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid repair report' });
+        return;
+      }
+
+      const item = await repository.getItem(parsed.data.itemId);
+      if (!item || isRetired(item)) {
+        res.status(404).json({ error: 'Item not found' });
+        return;
+      }
+      if (item.kind !== 'equipment') {
+        res.status(400).json({ error: 'Repairs can only be reported for equipment' });
+        return;
+      }
+
+      const repair = await repository.addRepair(parsed.data);
+
+      // The report is already saved; a delivery failure must not lose it or fail the kiosk.
+      try {
+        const locations = assignLocationIdentities(await repository.getLocations());
+        await notifier.send(composeRepairNotification({
+          repair,
+          item,
+          locationPath: getLocationPath(locations, item.locationId),
+          ...options,
+        }));
+      } catch (error) {
+        console.error(`[repairs] Could not notify volunteers about ${repair.id} via ${notifier.name}:`, error);
+      }
+
+      res.status(201).json({ id: repair.id });
+    }),
+  );
+
+  router.get(
+    '/repairs',
+    requireStaff,
+    asyncHandler(async (_req, res) => {
+      const repairs = await repository.getRepairs();
+      res.set('Cache-Control', 'no-store').json(repairs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    }),
+  );
+
+  router.patch(
+    '/repairs/:id',
+    requireStaff,
+    asyncHandler(async (req, res) => {
+      const parsed = updateRepairSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid repair update', details: parsed.error.issues });
+        return;
+      }
+
+      const repair = await repository.setRepairStatus(req.params.id ?? '', parsed.data.status);
+      if (!repair) {
+        res.status(404).json({ error: 'Repair not found' });
+        return;
+      }
+      res.json(repair);
+    }),
+  );
+
+  return router;
+}

@@ -1,4 +1,4 @@
-import type { Category, CreateItemInput, Flag, Item, Location } from '@garage/shared';
+import type { Category, CreateItemInput, Flag, Item, Location, Repair, RepairStatus } from '@garage/shared';
 
 /**
  * Everything above this interface — routes, search, the assistant's grounding
@@ -31,4 +31,8 @@ export interface CatalogRepository {
   getFlags(): Promise<Flag[]>;
   addFlag(flag: Omit<Flag, 'id' | 'createdAt' | 'resolved'>): Promise<Flag>;
   setFlagResolved(id: string, resolved: boolean): Promise<Flag | null>;
+
+  getRepairs(): Promise<Repair[]>;
+  addRepair(repair: Pick<Repair, 'itemId' | 'description' | 'hazard'>): Promise<Repair>;
+  setRepairStatus(id: string, status: RepairStatus): Promise<Repair | null>;
 }

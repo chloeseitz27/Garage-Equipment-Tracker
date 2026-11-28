@@ -406,6 +406,64 @@ header h1 {
   padding: 0.5rem 0.9rem;
 }
 
+.repair {
+  margin-top: 0.75rem;
+}
+
+.repair > button,
+.repair-report-actions > button {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0.9rem;
+}
+
+.repair-report {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.repair-report > label:first-child {
+  font-weight: 600;
+}
+
+.repair-report textarea {
+  font: inherit;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.55rem 0.75rem;
+  resize: vertical;
+}
+
+.repair-report textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.repair-report-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.repair-list li {
+  align-items: flex-start;
+}
+
+.repair-summary {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  flex: 1 1 20rem;
+}
+
+.repair-description {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .understood {
   font-size: 1.15rem;
   font-style: italic;

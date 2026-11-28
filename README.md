@@ -20,6 +20,7 @@ See [`docs/specs/`](docs/specs/):
 
 - [`product-spec.md`](docs/specs/product-spec.md) — problem, users, data model, scope
 - [`chatbot-spec.md`](docs/specs/chatbot-spec.md) — Project Assistant feature
+- [`ai-assistants-spec.md`](docs/specs/ai-assistants-spec.md) — agreed design for a Copilot Studio Teams agent and staff AI (not built)
 - [`technical-spec.md`](docs/specs/technical-spec.md) — stack, storage, API, grounding architecture
 
 ## Getting started
@@ -253,6 +254,7 @@ Its sections share one navigation bar with slim separators:
 | Locations | View room maps, select SVG shapes, and manage the location tree |
 | Categories | Rename, add, and delete the flat category list |
 | Flag queue | Work anonymous reports: jump to the item, fix it, resolve |
+| Repairs | Track equipment problem reports from open to in progress to fixed |
 | Recycle bin | Retired items, restorable — nothing is ever destroyed |
 
 In **Locations**, each branch of the tree below the map starts collapsed.
@@ -456,6 +458,7 @@ Navigation uses real URLs and browser history:
 | `/manage/locations?room=loc-common-makerspace&location=loc-common-table-8` | Location tree and SVG shape editor for Table C |
 | `/manage/categories` | Categories |
 | `/manage/flags` | Flag queue |
+| `/manage/repairs` | Repair reports (`fixed=1` includes fixed ones) |
 | `/manage/recycle-bin` | Recycle bin |
 
 Grid filters are query parameters (`q`, repeated `kind`, `category`, `location`,
@@ -499,7 +502,7 @@ Two backends behind one `CatalogRepository` interface, selected by `STORAGE`:
 | `json` (default) | Files under `data/runtime` | Local dev, no Azure needed |
 | `cosmos` | Azure Cosmos DB | Deployed |
 
-Cosmos uses a **single container partitioned on `/type`** (`item`/`location`/`category`/`flag`). One container at 400 RU/s fits the free tier's 1000 RU/s; four containers would need a 400 RU/s minimum each and blow past it.
+Cosmos uses a **single container partitioned on `/type`** (`item`/`location`/`category`/`flag`/`repair`). One container at 400 RU/s fits the free tier's 1000 RU/s; a container per type would need a 400 RU/s minimum each and blow past it.
 
 Records are stored as-is. `Item` is a discriminated union whose arms carry different required fields, so documents avoid the nullable-column-plus-CHECK dance a relational store would need. Referential integrity stays where it already was — `findCatalogProblems` plus the route guards — since Cosmos has no foreign keys.
 
@@ -556,6 +559,39 @@ Notes on the template:
 - **`cosmosLocation` is separate from `location`.** Cosmos capacity varies by region — East US returned `ServiceUnavailable` for a new account while East US 2 worked — and a resource group's location can't be changed after creation.
 
 Auth uses `DefaultAzureCredential` when `COSMOS_KEY` is empty — managed identity in Azure, your `az login` locally. Leave it empty.
+
+## Repair reports
+
+Anyone can choose **Report a problem** on an equipment item's details, describe
+what's wrong, and optionally mark it as a **safety hazard**. Each report
+notifies volunteers and appears in **Manage → Repairs**, where staff move it
+from open to in progress to fixed. Reports never change the item; use
+**Edit item** to mark it out for repair.
+
+Volunteers are notified in a Teams channel. Each report posts an Adaptive Card
+with the item, location, description, and a link to the repair queue; safety
+hazards are highlighted. To set it up:
+
+1. In Teams, open **Workflows** and create a flow from the **Send webhook alerts
+   to a channel** template, choosing the volunteer team and channel. This uses
+   the "When a Teams webhook request is received" trigger, which needs no
+   premium license.
+2. Copy the workflow's URL into `.env` as `REPAIR_WEBHOOK_URL`, and set
+   `REPAIR_NOTIFIER=webhook`. Set `PUBLIC_APP_URL` to add the repair-queue link.
+3. Restart the API.
+
+The workflow URL contains a signature that lets anyone holding it post to the
+channel, so treat it as a secret; the API never includes it in logs or errors.
+To also email the volunteer distribution group, add an email step to the same
+workflow.
+
+`REPAIR_NOTIFIER=log` (the default) prints each message to the API console
+instead of sending it, and `none` turns notifications off. Messages include the
+full location path, including staff-only locations, so only post them to a
+trusted channel.
+
+Reports are limited to 10 per IP every 10 minutes. The kiosk counts as one IP.
+A failed notification is logged but never loses the report.
 
 ## Item photos
 

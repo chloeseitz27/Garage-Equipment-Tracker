@@ -238,7 +238,22 @@ Any user, without signing in, can flag an item:
 
 These create a lightweight staff queue rather than mutating the record. This is
 the pressure valve that keeps the catalog honest without requiring accounts,
-and it is the only write path available to anonymous users.
+and it is one of two write paths available to anonymous users (with repair
+reports, §6.4.1).
+
+### 6.4.1 Reporting a repair
+
+Any user, without signing in, can report a problem with a piece of equipment
+from its item detail: a required description of what's wrong (up to 1000
+characters) and an optional **safety hazard** checkbox.
+
+- Each report notifies volunteers in a Teams channel. Hazard reports are
+  highlighted. Email to the volunteer distribution group can be added later
+  through the same Teams workflow.
+- Staff track each report in **Manage → Repairs** as open, in progress, or
+  fixed.
+- Reports never change the item. Staff decide whether to mark it out for repair.
+- Consumables use the existing stock flags instead.
 
 ### 6.5 Staff management
 
@@ -249,6 +264,7 @@ and it is the only write path available to anonymous users.
   Bulk recategorization explicitly replaces the complete category set; leaving
   the bulk category selection blank keeps existing assignments unchanged.
 - Work the flag queue: confirm, correct, or dismiss reports.
+- Track repair reports from open to fixed, and mark equipment out for repair when needed.
 - Bulk entry matters — cataloging a whole shelf one modal at a time is the
   fastest way to abandon this project.
 

@@ -14,11 +14,14 @@ import {
   findCatalogProblems,
   LOCATION_WRITE_BATCH_LIMIT,
   itemSchema,
+  repairSchema,
   type Category,
   type CreateItemInput,
   type Flag,
   type Item,
   type Location,
+  type Repair,
+  type RepairStatus,
 } from '@garage/shared';
 
 import type { CatalogRepository } from './catalog-repository.js';
@@ -27,8 +30,8 @@ import type { CatalogRepository } from './catalog-repository.js';
  * Azure Cosmos DB implementation of the catalog repository — the successor the
  * technical spec left room for (§4, §11).
  *
- * Layout: a single container partitioned on `/type`. Four logical partitions
- * (`item`, `location`, `category`, `flag`) keep the whole catalog inside the
+ * Layout: a single container partitioned on `/type`. The logical partitions
+ * (`item`, `location`, `category`, `flag`, `repair`) keep the whole catalog inside the
  * free tier's 1000 RU/s, where four separate containers would each demand a
  * 400 RU/s minimum and blow past it.
  *
@@ -38,7 +41,7 @@ import type { CatalogRepository } from './catalog-repository.js';
  * would need.
  */
 
-type DocType = 'item' | 'location' | 'category' | 'flag';
+type DocType = 'item' | 'location' | 'category' | 'flag' | 'repair';
 
 /** Cosmos system properties, plus the partition key we add on write. */
 interface StoredDoc {
@@ -89,14 +92,15 @@ export class CosmosCatalogRepository implements CatalogRepository {
 
     this.container = client.database(database).container(container);
 
-    const [items, locations, categories, flags] = await Promise.all([
+    const [items, locations, categories, flags, repairs] = await Promise.all([
       this.getItems(),
       this.getLocations(),
       this.getCategories(),
       this.getFlags(),
+      this.getRepairs(),
     ]);
 
-    const problems = findCatalogProblems({ items, locations, categories, flags });
+    const problems = findCatalogProblems({ items, locations, categories, flags, repairs });
     if (problems.length > 0) {
       throw new Error(
         `Catalog in Cosmos (${database}/${container}) is inconsistent:\n  - ${problems.join('\n  - ')}`,
@@ -272,6 +276,35 @@ export class CosmosCatalogRepository implements CatalogRepository {
       const flag = { ...toDomain<Flag>(resource), resolved };
       await this.upsert('flag', flag);
       return flag;
+    } catch (error) {
+      if ((error as { code?: number }).code === 404) return null;
+      throw error;
+    }
+  }
+
+  async getRepairs(): Promise<Repair[]> {
+    return (await this.readPartition<unknown>('repair')).map((repair) => repairSchema.parse(repair));
+  }
+
+  async addRepair(input: Pick<Repair, 'itemId' | 'description' | 'hazard'>): Promise<Repair> {
+    const now = new Date().toISOString();
+    return this.create('repair', {
+      ...input,
+      id: `rep-${randomBytes(6).toString('hex')}`,
+      status: 'open' as const,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  async setRepairStatus(id: string, status: RepairStatus): Promise<Repair | null> {
+    try {
+      const { resource } = await this.container.item(id, 'repair').read<StoredDoc>();
+      if (!resource) return null;
+
+      const repair = { ...repairSchema.parse(toDomain<unknown>(resource)), status, updatedAt: new Date().toISOString() };
+      await this.upsert('repair', repair);
+      return repair;
     } catch (error) {
       if ((error as { code?: number }).code === 404) return null;
       throw error;

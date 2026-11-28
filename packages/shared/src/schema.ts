@@ -129,6 +129,38 @@ export const createFlagSchema = z.object({
   type: flagTypeSchema,
 });
 
+/**
+ * Repair reports: anyone can describe a problem with a piece of equipment,
+ * and staff track it to completion. Reports never change the item; staff decide
+ * whether to mark it out for repair.
+ */
+export const REPAIR_STATUSES = ['open', 'in-progress', 'fixed'] as const;
+export const MAX_REPAIR_DESCRIPTION_LENGTH = 1000;
+export const repairStatusSchema = z.enum(REPAIR_STATUSES);
+
+export const repairSchema = z.object({
+  id: idSchema,
+  itemId: idSchema,
+  description: z.string().min(1).max(MAX_REPAIR_DESCRIPTION_LENGTH),
+  hazard: z.boolean(),
+  status: repairStatusSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+/** Payload accepted from an anonymous client on POST /api/repairs. */
+export const createRepairSchema = z.object({
+  itemId: idSchema,
+  description: z.string().trim()
+    .min(1, 'Describe the problem')
+    .max(MAX_REPAIR_DESCRIPTION_LENGTH, `Keep the description under ${MAX_REPAIR_DESCRIPTION_LENGTH} characters`),
+  hazard: z.boolean().default(false),
+});
+
+export const updateRepairSchema = z.object({
+  status: repairStatusSchema,
+});
+
 /** Staff item writes. The server owns `id` on create (technical-spec.md §3.2). */
 export const createItemSchema = z.preprocess(
   migrateCategoryIds,
@@ -210,3 +242,4 @@ export const itemsFileSchema = z.array(itemSchema);
 export const locationsFileSchema = z.array(locationSchema);
 export const categoriesFileSchema = z.array(categorySchema);
 export const flagsFileSchema = z.array(flagSchema);
+export const repairsFileSchema = z.array(repairSchema);

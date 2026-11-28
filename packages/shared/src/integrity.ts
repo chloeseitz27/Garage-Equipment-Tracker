@@ -1,5 +1,5 @@
 import { getLocationPath, indexLocations } from './location.js';
-import type { Category, Flag, Item, Location } from './types.js';
+import type { Category, Flag, Item, Location, Repair } from './types.js';
 import { isStationKind } from './schema.js';
 
 /**
@@ -14,11 +14,12 @@ export interface CatalogData {
   locations: Location[];
   categories: Category[];
   flags?: Flag[];
+  repairs?: Repair[];
 }
 
 export function findCatalogProblems(data: CatalogData): string[] {
   const problems: string[] = [];
-  const { items, locations, categories, flags = [] } = data;
+  const { items, locations, categories, flags = [], repairs = [] } = data;
 
   const duplicates = (ids: string[], label: string): void => {
     const seen = new Set<string>();
@@ -32,6 +33,7 @@ export function findCatalogProblems(data: CatalogData): string[] {
   duplicates(locations.map((l) => l.id), 'location');
   duplicates(categories.map((c) => c.id), 'category');
   duplicates(flags.map((f) => f.id), 'flag');
+  duplicates(repairs.map((r) => r.id), 'repair');
 
   const locationIndex = indexLocations(locations);
   const categoryIds = new Set(categories.map((c) => c.id));
@@ -79,6 +81,12 @@ export function findCatalogProblems(data: CatalogData): string[] {
   for (const flag of flags) {
     if (!itemIds.has(flag.itemId)) {
       problems.push(`Flag ${flag.id} references unknown itemId: ${flag.itemId}`);
+    }
+  }
+
+  for (const repair of repairs) {
+    if (!itemIds.has(repair.itemId)) {
+      problems.push(`Repair ${repair.id} references unknown itemId: ${repair.itemId}`);
     }
   }
 

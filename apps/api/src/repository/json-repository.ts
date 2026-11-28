@@ -8,11 +8,14 @@ import {
   flagsFileSchema,
   itemsFileSchema,
   locationsFileSchema,
+  repairsFileSchema,
   type Category,
   type CreateItemInput,
   type Flag,
   type Item,
   type Location,
+  type Repair,
+  type RepairStatus,
 } from '@garage/shared';
 
 import type { CatalogRepository } from './catalog-repository.js';
@@ -29,6 +32,7 @@ export class JsonCatalogRepository implements CatalogRepository {
   private locations: Location[] = [];
   private categories: Category[] = [];
   private flags: Flag[] = [];
+  private repairs: Repair[] = [];
 
   constructor(private readonly dataDir: string) {}
 
@@ -37,12 +41,15 @@ export class JsonCatalogRepository implements CatalogRepository {
     this.locations = locationsFileSchema.parse(await this.readJson('locations.json'));
     this.categories = categoriesFileSchema.parse(await this.readJson('categories.json'));
     this.flags = flagsFileSchema.parse(await this.readJson('flags.json'));
+    // Runtime directories created before repair reports existed have no repairs.json yet.
+    this.repairs = repairsFileSchema.parse(await this.readJson('repairs.json', []));
 
     const problems = findCatalogProblems({
       items: this.items,
       locations: this.locations,
       categories: this.categories,
       flags: this.flags,
+      repairs: this.repairs,
     });
 
     if (problems.length > 0) {
@@ -179,8 +186,42 @@ export class JsonCatalogRepository implements CatalogRepository {
     return flag;
   }
 
-  private async readJson(fileName: string): Promise<unknown> {
-    return JSON.parse(await readFile(join(this.dataDir, fileName), 'utf8'));
+  async getRepairs(): Promise<Repair[]> {
+    return [...this.repairs];
+  }
+
+  async addRepair(input: Pick<Repair, 'itemId' | 'description' | 'hazard'>): Promise<Repair> {
+    const now = new Date().toISOString();
+    const repair: Repair = {
+      ...input,
+      id: `rep-${randomBytes(6).toString('hex')}`,
+      status: 'open',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const next = [...this.repairs, repair];
+    await this.persist('repairs.json', next);
+    this.repairs = next;
+    return repair;
+  }
+
+  async setRepairStatus(id: string, status: RepairStatus): Promise<Repair | null> {
+    const index = this.repairs.findIndex((candidate) => candidate.id === id);
+    if (index === -1) return null;
+    const repair: Repair = { ...this.repairs[index]!, status, updatedAt: new Date().toISOString() };
+    const next = this.repairs.map((candidate, position) => (position === index ? repair : candidate));
+    await this.persist('repairs.json', next);
+    this.repairs = next;
+    return repair;
+  }
+
+  private async readJson(fileName: string, missing?: unknown): Promise<unknown> {
+    try {
+      return JSON.parse(await readFile(join(this.dataDir, fileName), 'utf8'));
+    } catch (error) {
+      if (missing !== undefined && (error as NodeJS.ErrnoException).code === 'ENOENT') return missing;
+      throw error;
+    }
   }
 
   /** Write to a temp file in the same directory, then rename over the target (§4.3). */

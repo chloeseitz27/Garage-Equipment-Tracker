@@ -5,6 +5,7 @@ import type {
   createFlagSchema,
   createItemSchema,
   createLocationSchema,
+  createRepairSchema,
   equipmentSchema,
   equipmentStatusSchema,
   flagSchema,
@@ -13,6 +14,8 @@ import type {
   itemSchema,
   locationKindSchema,
   locationSchema,
+  repairSchema,
+  repairStatusSchema,
   stockLevelSchema,
   trainingLevelSchema,
 } from './schema.js';
@@ -30,10 +33,13 @@ export type Item = z.infer<typeof itemSchema>;
 export type Location = z.infer<typeof locationSchema>;
 export type Category = z.infer<typeof categorySchema>;
 export type Flag = z.infer<typeof flagSchema>;
+export type Repair = z.infer<typeof repairSchema>;
+export type RepairStatus = z.infer<typeof repairStatusSchema>;
 
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type CreateLocationInput = z.infer<typeof createLocationSchema>;
 export type CreateFlagInput = z.infer<typeof createFlagSchema>;
+export type CreateRepairInput = z.infer<typeof createRepairSchema>;
 
 /** Everything the kiosk needs in one payload (technical-spec.md §5, §7). */
 export interface CatalogResponse {

@@ -8,11 +8,14 @@ import { authRoutes } from './routes/auth.js';
 import { publicRoutes } from './routes/public.js';
 import { staffRoutes } from './routes/staff.js';
 import { photoRoutes } from './routes/photos.js';
+import { repairRoutes } from './routes/repairs.js';
 import { createPhotoStore } from './photos.js';
+import { createRepairNotifier } from './notifications.js';
 
 const repository = await createRepository();
 
 const provider = createAssistantProvider();
+const repairNotifier = createRepairNotifier();
 
 const app = express();
 app.use(cookieParser());
@@ -26,6 +29,9 @@ app.get('/api/health', (_req, res) => {
 app.use('/api', publicRoutes(repository));
 app.use('/api/auth', authRoutes());
 app.use('/api/assistant', assistantRoutes(repository, provider));
+app.use('/api', repairRoutes(repository, repairNotifier, {
+  appUrl: config.repairNotifications.appUrl,
+}));
 app.use('/api', staffRoutes(repository));
 
 app.use((_req, res) => {
@@ -50,6 +56,7 @@ app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
 app.listen(config.port, () => {
   console.log(`[api] listening on http://localhost:${config.port}`);
   console.log(`[api] assistant provider: ${provider.name}`);
+  console.log(`[api] repair notifications: ${repairNotifier.name}`);
   if (isUsingDefaultSecrets) {
     console.warn('[api] Using default STAFF_PASSPHRASE / SESSION_SECRET. Copy .env.example to .env before demoing.');
   }

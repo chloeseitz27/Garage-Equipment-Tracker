@@ -4,10 +4,13 @@ import type {
   Category,
   CreateFlagInput,
   CreateItemInput,
+  CreateRepairInput,
   Flag,
   Item,
   Location,
   RecommendResponse,
+  Repair,
+  RepairStatus,
 } from '@garage/shared';
 
 /** An HTTP error response from the API; `status` distinguishes auth failures from outages. */
@@ -40,6 +43,9 @@ export const fetchCatalog = (): Promise<CatalogResponse> => request('/api/catalo
 
 export const createFlag = (input: CreateFlagInput): Promise<unknown> =>
   request('/api/flags', { method: 'POST', body: JSON.stringify(input) });
+
+export const createRepair = (input: CreateRepairInput): Promise<{ id: string }> =>
+  request('/api/repairs', { method: 'POST', body: JSON.stringify(input) });
 
 export const recommend = (projectDescription: string, signal?: AbortSignal): Promise<RecommendResponse> =>
   request('/api/assistant/recommend', {
@@ -130,4 +136,12 @@ export const resolveFlag = (id: string, resolved: boolean): Promise<Flag> =>
   request(`/api/flags/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ resolved }),
+  });
+
+export const fetchRepairs = (): Promise<Repair[]> => request('/api/repairs');
+
+export const updateRepairStatus = (id: string, status: RepairStatus): Promise<Repair> =>
+  request(`/api/repairs/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
   });

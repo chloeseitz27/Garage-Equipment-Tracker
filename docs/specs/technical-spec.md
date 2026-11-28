@@ -412,6 +412,37 @@ REST, JSON, served by Express under `/api`.
 | `POST` | `/api/auth/login` | none | Staff sign-in (§8) |
 | `POST` | `/api/auth/logout` | staff | |
 | `GET` | `/api/flags` | staff | Flag queue |
+| `POST` | `/api/repairs` | none | Repair report for live equipment; rate limited; notifies volunteers |
+| `GET` | `/api/repairs` | staff | Repair reports, newest first |
+| `PATCH` | `/api/repairs/:id` | staff | Set status: `open`, `in-progress`, or `fixed` |
+
+Repair reports (product spec §6.4.1) are stored separately from the catalog
+(`repairs.json`, or the Cosmos `repair` partition) and are not cached. A
+missing `repairs.json` loads as empty, so existing runtime directories keep
+working. The anonymous route allows 10 reports per IP per 10 minutes, because
+each one sends a message. The kiosk shares one IP, so this is also the kiosk's
+combined limit.
+
+Notifications go through a `RepairNotifier` interface
+(`apps/api/src/notifications.ts`). `composeRepairNotification` builds
+channel-neutral content: subject (prefixed `[SAFETY HAZARD]` for hazards), item,
+full location path, description, time, report ID, a plain-text rendering, and
+a link to the repair queue when `PUBLIC_APP_URL` is set. Providers only deliver
+it:
+
+- `webhook` posts a Teams message with an Adaptive Card to a Teams Workflows
+  "When a Teams webhook request is received" URL (`REPAIR_WEBHOOK_URL`, HTTPS
+  only, 10-second timeout). Reporter text is sent only in `RichTextBlock` text
+  runs, which render as plain text, so anonymous reports can't inject links or
+  formatting. The URL carries the workflow's signature and is never logged.
+  Email to the distribution group, if needed, is added in the workflow itself.
+- `log` (default) prints the plain-text message; `none` disables delivery.
+
+The report is saved before notifying, and a delivery failure is logged without
+failing the request or losing the report. The message uses the staff location
+path, including staff-only locations, because volunteers need to find the
+equipment; the volunteer channel is therefore trusted with restricted location
+names.
 
 Photo uploads are limited to 10 MB and 24 megapixels, decoded and checked against
 the declared image type, and re-encoded to still WebP at most 1920 x 1920.

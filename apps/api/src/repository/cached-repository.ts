@@ -6,6 +6,8 @@ import {
   type Flag,
   type Item,
   type Location,
+  type Repair,
+  type RepairStatus,
 } from '@garage/shared';
 import type { CatalogRepository } from './catalog-repository.js';
 
@@ -133,6 +135,19 @@ export class CachedCatalogRepository implements CatalogRepository {
 
   setFlagResolved(id: string, resolved: boolean): Promise<Flag | null> {
     return this.repository.setFlagResolved(id, resolved);
+  }
+
+  // Repairs, like flags, are not catalog data and are never cached.
+  getRepairs(): Promise<Repair[]> {
+    return this.repository.getRepairs();
+  }
+
+  addRepair(repair: Pick<Repair, 'itemId' | 'description' | 'hazard'>): Promise<Repair> {
+    return this.repository.addRepair(repair);
+  }
+
+  setRepairStatus(id: string, status: RepairStatus): Promise<Repair | null> {
+    return this.repository.setRepairStatus(id, status);
   }
 
   invalidate(): void {
