@@ -66,7 +66,7 @@ A new module, `apps/api/src/ai/tools`, defines catalog tools once:
 | `getItem(id)` | Agent, staff | Item, location path, training, safety text, web link |
 | `listLocationContents(locationId)` | Agent, staff | Active items at or beneath a location |
 | `suggestForProject(description)` | Agent | Wraps the existing grounded recommendation pipeline |
-| `reportRepair(itemId, description, hazard)` | Agent | Uses the existing repair route and notifications |
+| `reportRepair(itemId, problem, description, hazard)` | Agent | Uses the existing repair route and notifications |
 | `listBookableRooms()` | Agent | Room-level locations that have an Outlook room address (§4.5) |
 | `draftItemText(name, existing fields)` | Staff | Description, tags, "good for"; never safety or training |
 
@@ -117,8 +117,9 @@ keep the kiosk's two tiers: in the Garage, and not available here.
 
 ### 4.4 Repair reports
 
-The agent gathers the item and the problem, shows a confirmation card with a
-safety-hazard checkbox, and calls `reportRepair` only after confirmation.
+The agent gathers the item and the problem (broken, can't find it, or running
+low, as on the kiosk), shows a confirmation card (with a safety-hazard checkbox
+for broken items), and calls `reportRepair` only after confirmation.
 Reports are **anonymous**, the same as kiosk reports; the reporter's identity
 is not sent. Volunteers are notified through the Teams channel (§3.3).
 

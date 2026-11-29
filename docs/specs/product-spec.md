@@ -132,8 +132,9 @@ Consumable-only fields:
 |---|---|---|
 | Stock level | Yes | `in stock`, `low`, `out` — a coarse manual flag, never a count |
 
-Stock level is set by hand by staff or flagged by any user (§6.4). It is an
-honest, low-effort signal. It is explicitly not derived from usage.
+Stock level is set by hand by staff, prompted when anyone reports a consumable
+as running low (§6.4). It is an honest, low-effort signal. It is explicitly not
+derived from usage.
 
 Consumables may also carry safety notes (solvents, resins, adhesives).
 
@@ -229,31 +230,31 @@ while any active or retired item references it.
 - Full location breadcrumb, prominent and legible from a step back.
 - Related items from the same location and the same category.
 
-### 6.4 Reporting a problem (anonymous, one click)
+### 6.4 Reporting a problem (anonymous)
 
-Any user, without signing in, can flag an item:
+Any user, without signing in, can choose **Report a problem** on an item's
+detail and pick what's wrong:
 
-- **"Not here"** — it wasn't in the stated location
-- **"Running low" / "Out"** — for consumables
+| Item kind | Problems |
+|---|---|
+| Equipment | **Broken**, **Can't find it** |
+| Consumable | **Can't find it**, **Running low** |
 
-These create a lightweight staff queue rather than mutating the record. This is
-the pressure valve that keeps the catalog honest without requiring accounts,
-and it is one of two write paths available to anonymous users (with repair
-reports, §6.4.1).
-
-### 6.4.1 Reporting a repair
-
-Any user, without signing in, can report a problem with a piece of equipment
-from its item detail: a required description of what's wrong (up to 1000
-characters) and an optional **safety hazard** checkbox.
-
-- Each report notifies volunteers in a Teams channel. Hazard reports are
+- **Broken** requires a description of what's wrong (up to 1000 characters)
+  and offers an optional **safety hazard** checkbox. Other problems take
+  optional details and can't be marked as hazards.
+- Every report goes into one queue, **Manage → Repairs**, where staff track it
+  as open, in progress, or fixed.
+- Every report notifies volunteers in a Teams channel. Hazard reports are
   highlighted. Email to the volunteer distribution group can be added later
   through the same Teams workflow.
-- Staff track each report in **Manage → Repairs** as open, in progress, or
-  fixed.
-- Reports never change the item. Staff decide whether to mark it out for repair.
-- Consumables use the existing stock flags instead.
+- Reports never change the item. Staff decide what to correct: its location,
+  status, or stock level.
+
+This is the pressure valve that keeps the catalog honest without requiring
+accounts, and it is the only write path available to anonymous users. It
+replaces the earlier separate "Not here", "Running low", and "Out" buttons and
+their flag queue.
 
 ### 6.5 Staff management
 
@@ -263,8 +264,8 @@ characters) and an optional **safety hazard** checkbox.
 - Select one or more categories in the item editor and bulk-entry defaults.
   Bulk recategorization explicitly replaces the complete category set; leaving
   the bulk category selection blank keeps existing assignments unchanged.
-- Work the flag queue: confirm, correct, or dismiss reports.
-- Track repair reports from open to fixed, and mark equipment out for repair when needed.
+- Work the repair queue: track each report from open to fixed, and correct the
+  item's location, status, or stock when needed.
 - Bulk entry matters — cataloging a whole shelf one modal at a time is the
   fastest way to abandon this project.
 

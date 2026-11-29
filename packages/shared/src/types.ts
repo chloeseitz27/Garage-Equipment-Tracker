@@ -2,20 +2,18 @@ import type { z } from 'zod';
 import type {
   categorySchema,
   consumableSchema,
-  createFlagSchema,
   createItemSchema,
   createLocationSchema,
   createRepairSchema,
   equipmentSchema,
   equipmentStatusSchema,
-  flagSchema,
-  flagTypeSchema,
   itemKindSchema,
   itemSchema,
   locationKindSchema,
   locationSchema,
   repairSchema,
   repairStatusSchema,
+  repairProblemSchema,
   stockLevelSchema,
   trainingLevelSchema,
 } from './schema.js';
@@ -25,20 +23,18 @@ export type EquipmentStatus = z.infer<typeof equipmentStatusSchema>;
 export type StockLevel = z.infer<typeof stockLevelSchema>;
 export type TrainingLevel = z.infer<typeof trainingLevelSchema>;
 export type LocationKind = z.infer<typeof locationKindSchema>;
-export type FlagType = z.infer<typeof flagTypeSchema>;
 
 export type Equipment = z.infer<typeof equipmentSchema>;
 export type Consumable = z.infer<typeof consumableSchema>;
 export type Item = z.infer<typeof itemSchema>;
 export type Location = z.infer<typeof locationSchema>;
 export type Category = z.infer<typeof categorySchema>;
-export type Flag = z.infer<typeof flagSchema>;
 export type Repair = z.infer<typeof repairSchema>;
 export type RepairStatus = z.infer<typeof repairStatusSchema>;
+export type RepairProblem = z.infer<typeof repairProblemSchema>;
 
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type CreateLocationInput = z.infer<typeof createLocationSchema>;
-export type CreateFlagInput = z.infer<typeof createFlagSchema>;
 export type CreateRepairInput = z.infer<typeof createRepairSchema>;
 
 /** Everything the kiosk needs in one payload (technical-spec.md §5, §7). */

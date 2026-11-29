@@ -4,7 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 
 import cookieParser from 'cookie-parser';
 import express from 'express';
-import { ASK_STAFF_LOCATION, assignLocationIdentities, type Category, type CreateItemInput, type Flag, type Item, type Location } from '@garage/shared';
+import { ASK_STAFF_LOCATION, assignLocationIdentities, type Category, type CreateItemInput, type Item, type Location } from '@garage/shared';
 
 import type { CatalogRepository } from '../repository/catalog-repository.js';
 import { CachedCatalogRepository } from '../repository/cached-repository.js';
@@ -64,7 +64,6 @@ const makeRepository = (): CatalogRepository => {
     items: [...items],
     locations: assignLocationIdentities(locations),
     categories: [...categories],
-    flags: [] as Flag[],
   };
 
   return {
@@ -121,23 +120,9 @@ const makeRepository = (): CatalogRepository => {
     deleteCategory: async (id) => {
       state.categories = state.categories.filter((category) => category.id !== id);
     },
-    getFlags: async () => state.flags,
-    addFlag: async (input) => {
-      const flag: Flag = {
-        ...input,
-        id: `flg-${state.flags.length}`,
-        createdAt: new Date().toISOString(),
-        resolved: false,
-      };
-      state.flags.push(flag);
-      return flag;
-    },
-    setFlagResolved: async (id, resolved) => {
-      const flag = state.flags.find((candidate) => candidate.id === id);
-      if (!flag) return null;
-      flag.resolved = resolved;
-      return flag;
-    },
+    getRepairs: async () => [],
+    addRepair: async () => { throw new Error('Repair reports are tested in repairs.test.ts'); },
+    setRepairStatus: async () => null,
   };
 };
 
@@ -202,8 +187,21 @@ test('the public catalog bypasses HTTP caching and sees writes through the share
 });
 
 test('staff routes reject an unauthenticated caller', async () => {
-  const response = await fetch(`${baseUrl}/api/flags`);
+  const response = await fetch(`${baseUrl}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
   assert.equal(response.status, 401);
+});
+
+test('the retired anonymous flag route no longer accepts reports', async () => {
+  const response = await fetch(`${baseUrl}/api/flags`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ itemId: 'itm-meter', type: 'not-here' }),
+  });
+  assert.notEqual(response.status, 201);
 });
 
 test('visitor catalog and item details conceal restricted locations while staff retain real paths', async () => {

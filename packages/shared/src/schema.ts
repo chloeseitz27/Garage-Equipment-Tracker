@@ -22,14 +22,12 @@ export const LOCATION_KINDS = ['room', 'station', 'desk', 'table', 'workbench', 
 export const SURFACE_KINDS = ['table', 'station', 'desk', 'workbench', 'cabinet'] as const;
 export const STORAGE_KINDS = ['drawer', 'bin', 'shelf'] as const;
 export const isStationKind = (kind: typeof LOCATION_KINDS[number]): boolean => kind === 'station' || kind === 'zone';
-export const FLAG_TYPES = ['not-here', 'low', 'out'] as const;
 
 export const itemKindSchema = z.enum(ITEM_KINDS);
 export const equipmentStatusSchema = z.enum(EQUIPMENT_STATUSES);
 export const stockLevelSchema = z.enum(STOCK_LEVELS);
 export const trainingLevelSchema = z.enum(TRAINING_LEVELS);
 export const locationKindSchema = z.enum(LOCATION_KINDS);
-export const flagTypeSchema = z.enum(FLAG_TYPES);
 
 const idSchema = z.string().min(1);
 
@@ -115,46 +113,56 @@ export const categorySchema = z.object({
   name: z.string().min(1),
 });
 
-export const flagSchema = z.object({
-  id: idSchema,
-  itemId: idSchema,
-  type: flagTypeSchema,
-  createdAt: z.string(),
-  resolved: z.boolean(),
-});
-
-/** Payload accepted from an anonymous client on POST /api/flags. */
-export const createFlagSchema = z.object({
-  itemId: idSchema,
-  type: flagTypeSchema,
-});
-
 /**
- * Repair reports: anyone can describe a problem with a piece of equipment,
- * and staff track it to completion. Reports never change the item; staff decide
- * whether to mark it out for repair.
+ * Problem reports: anyone can report a broken item, one they can't find, or a
+ * consumable running low, and staff track each one to completion in the repair
+ * queue. Reports never change the item; staff decide what to change.
  */
 export const REPAIR_STATUSES = ['open', 'in-progress', 'fixed'] as const;
+export const REPAIR_PROBLEMS = ['broken', 'missing', 'low'] as const;
 export const MAX_REPAIR_DESCRIPTION_LENGTH = 1000;
 export const repairStatusSchema = z.enum(REPAIR_STATUSES);
+export const repairProblemSchema = z.enum(REPAIR_PROBLEMS);
+
+/** Problems that can be reported for each kind of item. */
+export const REPAIR_PROBLEMS_BY_KIND = {
+  equipment: ['broken', 'missing'],
+  consumable: ['missing', 'low'],
+} as const satisfies Record<(typeof ITEM_KINDS)[number], ReadonlyArray<(typeof REPAIR_PROBLEMS)[number]>>;
 
 export const repairSchema = z.object({
   id: idSchema,
   itemId: idSchema,
-  description: z.string().min(1).max(MAX_REPAIR_DESCRIPTION_LENGTH),
+  /**
+   * Not named 	ype: Cosmos uses 	ype as the partition key on every document.
+   * Reports created before problem types existed were all broken-equipment reports.
+   */
+  problem: repairProblemSchema.default('broken'),
+  description: z.string().max(MAX_REPAIR_DESCRIPTION_LENGTH).default(''),
   hazard: z.boolean(),
   status: repairStatusSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 
-/** Payload accepted from an anonymous client on POST /api/repairs. */
+/**
+ * Payload accepted from an anonymous client on POST /api/repairs. Details are
+ * required only for broken items, and only broken items can be safety hazards.
+ */
 export const createRepairSchema = z.object({
   itemId: idSchema,
+  problem: repairProblemSchema,
   description: z.string().trim()
-    .min(1, 'Describe the problem')
-    .max(MAX_REPAIR_DESCRIPTION_LENGTH, `Keep the description under ${MAX_REPAIR_DESCRIPTION_LENGTH} characters`),
+    .max(MAX_REPAIR_DESCRIPTION_LENGTH, `Keep the description under ${MAX_REPAIR_DESCRIPTION_LENGTH} characters`)
+    .default(''),
   hazard: z.boolean().default(false),
+}).superRefine((report, ctx) => {
+  if (report.problem === 'broken' && !report.description) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['description'], message: 'Describe the problem' });
+  }
+  if (report.problem !== 'broken' && report.hazard) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['hazard'], message: 'Only broken items can be reported as safety hazards' });
+  }
 });
 
 export const updateRepairSchema = z.object({
@@ -193,10 +201,6 @@ export const LOCATION_WRITE_BATCH_LIMIT = 100;
  */
 export const bulkCreateItemsSchema = z.object({
   items: z.array(createItemSchema).min(1).max(100),
-});
-
-export const resolveFlagSchema = z.object({
-  resolved: z.boolean(),
 });
 
 /**
@@ -241,5 +245,4 @@ export const recommendRequestSchema = z.object({
 export const itemsFileSchema = z.array(itemSchema);
 export const locationsFileSchema = z.array(locationSchema);
 export const categoriesFileSchema = z.array(categorySchema);
-export const flagsFileSchema = z.array(flagSchema);
 export const repairsFileSchema = z.array(repairSchema);

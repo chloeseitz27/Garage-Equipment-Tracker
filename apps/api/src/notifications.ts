@@ -1,4 +1,4 @@
-import { formatLocationPath, type Item, type Location, type Repair } from '@garage/shared';
+import { formatLocationPath, type Item, type Location, type Repair, type RepairProblem } from '@garage/shared';
 import { config } from './config.js';
 
 /** Everything a volunteer needs about a new repair report, independent of delivery channel. */
@@ -7,6 +7,9 @@ export interface RepairNotification {
   /** Plain-text rendering, for logs and any future email channel. */
   text: string;
   repairId: string;
+  problem: RepairProblem;
+  /** Message headline, e.g. "Repair needed" or "Can't find it". */
+  headline: string;
   itemName: string;
   location: string;
   hazard: boolean;
@@ -23,6 +26,12 @@ export interface RepairNotifier {
 
 const singleLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
+const HEADLINES: Record<RepairProblem, string> = {
+  broken: 'Repair needed',
+  missing: "Can't find it",
+  low: 'Running low',
+};
+
 export function composeRepairNotification(input: {
   repair: Repair;
   item: Item;
@@ -31,16 +40,20 @@ export function composeRepairNotification(input: {
 }): RepairNotification {
   const { repair, item, locationPath, appUrl } = input;
   const itemName = singleLine(item.name);
+  const headline = HEADLINES[repair.problem];
   const location = formatLocationPath(locationPath) || 'Unknown';
   const queueUrl = appUrl ? `${appUrl.replace(/\/$/, '')}/manage/repairs` : undefined;
-  const lines = [`A problem was reported with ${itemName}.`, '', `Location: ${location}`];
+  const lines = [`${headline}: ${itemName}`, '', `Location: ${location}`];
   if (repair.hazard) lines.push('SAFETY HAZARD: the reporter marked this as a safety hazard.');
-  lines.push('', 'Description:', repair.description, '', `Reported: ${repair.createdAt}`, `Report ID: ${repair.id}`);
+  if (repair.description) lines.push('', 'Details:', repair.description);
+  lines.push('', `Reported: ${repair.createdAt}`, `Report ID: ${repair.id}`);
   if (queueUrl) lines.push(`Repair queue: ${queueUrl}`);
   return {
-    subject: `${repair.hazard ? '[SAFETY HAZARD] ' : ''}Repair needed: ${itemName}`,
+    subject: `${repair.hazard ? '[SAFETY HAZARD] ' : ''}${headline}: ${itemName}`,
     text: lines.join('\n'),
     repairId: repair.id,
+    problem: repair.problem,
+    headline,
     itemName,
     location,
     hazard: repair.hazard,
@@ -70,7 +83,7 @@ export function repairCardMessage(notification: RepairNotification): object {
         body: [
           {
             type: 'TextBlock',
-            text: notification.hazard ? '⚠️ Safety hazard: repair needed' : 'Repair needed',
+            text: notification.hazard ? `⚠️ Safety hazard: ${notification.headline.toLowerCase()}` : notification.headline,
             weight: 'Bolder',
             color: notification.hazard ? 'Attention' : 'Default',
             wrap: true,
@@ -86,8 +99,10 @@ export function repairCardMessage(notification: RepairNotification): object {
               { title: 'Report ID', value: notification.repairId },
             ],
           },
-          { type: 'TextBlock', text: "What's wrong", weight: 'Bolder', spacing: 'Medium' },
-          { type: 'RichTextBlock', inlines: [{ type: 'TextRun', text: notification.description }] },
+          ...(notification.description ? [
+            { type: 'TextBlock', text: 'Details', weight: 'Bolder', spacing: 'Medium' },
+            { type: 'RichTextBlock', inlines: [{ type: 'TextRun', text: notification.description }] },
+          ] : []),
           {
             type: 'RichTextBlock',
             inlines: [{ type: 'TextRun', text: `Reported ${notification.reportedAt}`, isSubtle: true, size: 'Small' }],

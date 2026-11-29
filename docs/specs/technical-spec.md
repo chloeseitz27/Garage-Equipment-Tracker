@@ -103,12 +103,15 @@ interface Category {
   name: string;
 }
 
-interface Flag {              // product spec §6.4
+interface Repair {             // product spec §6.4
   id: string;
   itemId: string;
-  type: 'not-here' | 'low' | 'out';
+  problem: 'broken' | 'missing' | 'low'; // not `type`: Cosmos uses that as the partition key
+  description: string;        // required for broken; may be empty otherwise
+  hazard: boolean;            // broken only
+  status: 'open' | 'in-progress' | 'fixed';
   createdAt: string;
-  resolved: boolean;
+  updatedAt: string;
 }
 ```
 
@@ -323,14 +326,15 @@ interface CatalogRepository {
   saveLocations(locations: Location[]): Promise<void>;
   getLocations(): Promise<Location[]>;
   getCategories(): Promise<Category[]>;
-  addFlag(flag: Flag): Promise<void>;
+  addRepair(repair: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair>;
   // ...
 }
 ```
 
 Everything above the interface — API routes, search, the assistant's grounding
 layer — must go through it. The complete interface also covers bulk writes,
-location/category creation and deletion, and flag resolution. JSON keeps local
+location/category creation and deletion, and repair listing and status
+updates. JSON keeps local
 development usable without Azure; Cosmos is the deployed source of truth.
 
 ### 4.1 Honest limitations
@@ -368,7 +372,8 @@ target. Cheap, and it removes the truncation failure mode.
 ### 4.4 Cosmos storage and server caching
 
 Cosmos uses one container partitioned by `/type` (`item`, `location`, `category`,
-`flag`). Authentication uses `DefaultAzureCredential` unless a key is explicitly
+`repair`). Documents left in the retired `flag` partition are ignored.
+Authentication uses `DefaultAzureCredential` unless a key is explicitly
 configured; see the README for provisioning and data-plane access. Bulk item
 writes use transactional batches within the `item` partition.
 
@@ -381,7 +386,7 @@ propagate rather than silently serving an expired server snapshot.
 
 Every catalog create, update, bulk write, or delete invalidates the entire
 snapshot, including when the write fails. Older in-flight reads cannot
-repopulate it after invalidation. Flags bypass caching. Validation reuses
+repopulate it after invalidation. Repairs bypass caching. Validation reuses
 `catalogSchema` and `findCatalogProblems` from `@garage/shared`, retaining
 retirement, floor-plan metadata, and the current location kinds.
 
@@ -401,7 +406,6 @@ REST, JSON, served by Express under `/api`.
 |---|---|---|---|
 | `GET` | `/api/catalog` | none | Items, locations, categories in one payload (§7) |
 | `GET` | `/api/items/:id` | none | Single item with resolved location path |
-| `POST` | `/api/flags` | none | Anonymous flag (product spec §6.4) |
 | `POST` | `/api/assistant/recommend` | none | Project Assistant (§6) |
 | `POST` | `/api/items` | staff | Create |
 | `PUT` | `/api/items/:id` | staff | Update |
@@ -411,21 +415,26 @@ REST, JSON, served by Express under `/api`.
 | `PUT` | `/api/locations/:id` | staff | Update location metadata |
 | `POST` | `/api/auth/login` | none | Staff sign-in (§8) |
 | `POST` | `/api/auth/logout` | staff | |
-| `GET` | `/api/flags` | staff | Flag queue |
-| `POST` | `/api/repairs` | none | Repair report for live equipment; rate limited; notifies volunteers |
-| `GET` | `/api/repairs` | staff | Repair reports, newest first |
+| `POST` | `/api/repairs` | none | Problem report (product spec §6.4); rate limited; notifies volunteers |
+| `GET` | `/api/repairs` | staff | Reports, newest first |
 | `PATCH` | `/api/repairs/:id` | staff | Set status: `open`, `in-progress`, or `fixed` |
 
-Repair reports (product spec §6.4.1) are stored separately from the catalog
-(`repairs.json`, or the Cosmos `repair` partition) and are not cached. A
-missing `repairs.json` loads as empty, so existing runtime directories keep
-working. The anonymous route allows 10 reports per IP per 10 minutes, because
-each one sends a message. The kiosk shares one IP, so this is also the kiosk's
-combined limit.
+Reports are stored separately from the catalog (`repairs.json`, or the Cosmos
+`repair` partition) and are not cached. A missing `repairs.json` loads as
+empty, so existing runtime directories keep working, and reports saved before
+problem types existed load as `broken`. The server checks the problem against
+the item's kind (equipment: `broken` or `missing`; consumables: `missing` or
+`low`), requires a description for `broken`, and allows `hazard` only for
+`broken`. Retired items can't be reported. The anonymous route allows 10
+reports per IP per 10 minutes, because each one sends a message. The kiosk
+shares one IP, so this is also the kiosk's combined limit. The former
+`/api/flags` routes, flag data, and `flags.json` are retired; a leftover
+`flags.json` is ignored.
 
 Notifications go through a `RepairNotifier` interface
 (`apps/api/src/notifications.ts`). `composeRepairNotification` builds
-channel-neutral content: subject (prefixed `[SAFETY HAZARD]` for hazards), item,
+channel-neutral content: a headline by problem type ("Repair needed", "Can't
+find it", or "Running low"), a subject (prefixed `[SAFETY HAZARD]` for hazards), item,
 full location path, description, time, report ID, a plain-text rendering, and
 a link to the repair queue when `PUBLIC_APP_URL` is set. Providers only deliver
 it:
@@ -606,7 +615,7 @@ or quota failures are surfaced while in-memory/network operation can continue.
 
 Network catalog requests have a **10-second timeout**, use `cache: 'no-store'`,
 and receive `Cache-Control: private, no-store` and `Vary: Cookie`, so the application owns freshness.
-Authentication, flags, searches, and assistant inputs/responses are not cached.
+Authentication, reports, searches, and assistant inputs/responses are not cached.
 This does not cache HTML, JavaScript, or images and does not enable offline
 cold startup.
 

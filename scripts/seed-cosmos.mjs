@@ -20,7 +20,6 @@ import { DefaultAzureCredential } from '@azure/identity';
 import {
   categoriesFileSchema,
   findCatalogProblems,
-  flagsFileSchema,
   itemsFileSchema,
   locationsFileSchema,
 } from '@garage/shared';
@@ -59,9 +58,8 @@ const parse = (schema, raw, name) => {
 const items = parse(itemsFileSchema, await readJson('items.json'), 'items.json');
 const locations = parse(locationsFileSchema, await readJson('locations.json'), 'locations.json');
 const categories = parse(categoriesFileSchema, await readJson('categories.json'), 'categories.json');
-const flags = parse(flagsFileSchema, await readJson('flags.json'), 'flags.json');
 
-const problems = findCatalogProblems({ items, locations, categories, flags });
+const problems = findCatalogProblems({ items, locations, categories });
 if (problems.length > 0) {
   console.error(`Seed data is inconsistent; nothing was written:\n  - ${problems.join('\n  - ')}`);
   process.exit(1);
@@ -77,7 +75,6 @@ const groups = [
   ['item', items],
   ['location', locations],
   ['category', categories],
-  ['flag', flags],
 ];
 
 let written = 0;

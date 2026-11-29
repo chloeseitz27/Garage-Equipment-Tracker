@@ -101,12 +101,12 @@ The important asymmetry:
   The assistant stays silent on it.
 
 Users still reach the live (if imperfect) status by clicking through to item
-detail, where the flag lives alongside the caveats. Status is one click away and
+detail, where it sits alongside the caveats. Status is one click away and
 in context — just not asserted by the assistant.
 
-> **Revisit trigger:** if the flag queue (product spec §6.4) proves that stock
-> flags are kept current in practice, reconsider this. The decision is about
-> data quality, not principle.
+> **Revisit trigger:** if running-low reports in the repair queue (product spec
+> §6.4) prove that stock levels are kept current in practice, reconsider this.
+> The decision is about data quality, not principle.
 
 ---
 

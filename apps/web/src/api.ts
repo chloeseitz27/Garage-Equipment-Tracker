@@ -2,10 +2,8 @@ import type {
   CreateLocationInput,
   CatalogResponse,
   Category,
-  CreateFlagInput,
   CreateItemInput,
   CreateRepairInput,
-  Flag,
   Item,
   Location,
   RecommendResponse,
@@ -40,9 +38,6 @@ export const fetchCatalog = (): Promise<CatalogResponse> => request('/api/catalo
   cache: 'no-store',
   signal: AbortSignal.timeout(10_000),
 });
-
-export const createFlag = (input: CreateFlagInput): Promise<unknown> =>
-  request('/api/flags', { method: 'POST', body: JSON.stringify(input) });
 
 export const createRepair = (input: CreateRepairInput): Promise<{ id: string }> =>
   request('/api/repairs', { method: 'POST', body: JSON.stringify(input) });
@@ -129,14 +124,6 @@ export const updateCategory = (category: Category): Promise<Category> =>
 
 export const deleteCategory = (id: string): Promise<void> =>
   request(`/api/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
-
-export const fetchFlags = (): Promise<Flag[]> => request('/api/flags');
-
-export const resolveFlag = (id: string, resolved: boolean): Promise<Flag> =>
-  request(`/api/flags/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ resolved }),
-  });
 
 export const fetchRepairs = (): Promise<Repair[]> => request('/api/repairs');
 

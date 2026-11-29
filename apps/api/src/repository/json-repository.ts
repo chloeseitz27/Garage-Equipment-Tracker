@@ -5,13 +5,11 @@ import { join } from 'node:path';
 import {
   categoriesFileSchema,
   findCatalogProblems,
-  flagsFileSchema,
   itemsFileSchema,
   locationsFileSchema,
   repairsFileSchema,
   type Category,
   type CreateItemInput,
-  type Flag,
   type Item,
   type Location,
   type Repair,
@@ -31,7 +29,6 @@ export class JsonCatalogRepository implements CatalogRepository {
   private items: Item[] = [];
   private locations: Location[] = [];
   private categories: Category[] = [];
-  private flags: Flag[] = [];
   private repairs: Repair[] = [];
 
   constructor(private readonly dataDir: string) {}
@@ -40,15 +37,14 @@ export class JsonCatalogRepository implements CatalogRepository {
     this.items = itemsFileSchema.parse(await this.readJson('items.json'));
     this.locations = locationsFileSchema.parse(await this.readJson('locations.json'));
     this.categories = categoriesFileSchema.parse(await this.readJson('categories.json'));
-    this.flags = flagsFileSchema.parse(await this.readJson('flags.json'));
     // Runtime directories created before repair reports existed have no repairs.json yet.
+    // A leftover flags.json from the retired flag queue is ignored.
     this.repairs = repairsFileSchema.parse(await this.readJson('repairs.json', []));
 
     const problems = findCatalogProblems({
       items: this.items,
       locations: this.locations,
       categories: this.categories,
-      flags: this.flags,
       repairs: this.repairs,
     });
 
@@ -162,35 +158,11 @@ export class JsonCatalogRepository implements CatalogRepository {
     await this.persist('categories.json', this.categories);
   }
 
-  async getFlags(): Promise<Flag[]> {
-    return [...this.flags];
-  }
-
-  async addFlag(input: Omit<Flag, 'id' | 'createdAt' | 'resolved'>): Promise<Flag> {
-    const flag: Flag = {
-      ...input,
-      id: `flg-${randomBytes(6).toString('hex')}`,
-      createdAt: new Date().toISOString(),
-      resolved: false,
-    };
-    this.flags.push(flag);
-    await this.persist('flags.json', this.flags);
-    return flag;
-  }
-
-  async setFlagResolved(id: string, resolved: boolean): Promise<Flag | null> {
-    const flag = this.flags.find((candidate) => candidate.id === id);
-    if (!flag) return null;
-    flag.resolved = resolved;
-    await this.persist('flags.json', this.flags);
-    return flag;
-  }
-
   async getRepairs(): Promise<Repair[]> {
     return [...this.repairs];
   }
 
-  async addRepair(input: Pick<Repair, 'itemId' | 'description' | 'hazard'>): Promise<Repair> {
+  async addRepair(input: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair> {
     const now = new Date().toISOString();
     const repair: Repair = {
       ...input,

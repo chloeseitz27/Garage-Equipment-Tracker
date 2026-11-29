@@ -390,24 +390,10 @@ header h1 {
   letter-spacing: 0.06em;
 }
 
-.flags {
-  display: flex;
-  gap: 0.5rem;
+.repair {
   margin-top: 1.25rem;
   padding-top: 1rem;
   border-top: 1px solid var(--line);
-  flex-wrap: wrap;
-}
-
-.flags button {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.5rem 0.9rem;
-}
-
-.repair {
-  margin-top: 0.75rem;
 }
 
 .repair > button,
@@ -423,8 +409,19 @@ header h1 {
   gap: 0.6rem;
 }
 
-.repair-report > label:first-child {
+.repair-problems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.repair-problems legend,
+.repair-report > label:not(.inline-check) {
   font-weight: 600;
+  margin-bottom: 0.4rem;
 }
 
 .repair-report textarea {

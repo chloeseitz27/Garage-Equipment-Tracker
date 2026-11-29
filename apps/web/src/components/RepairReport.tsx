@@ -1,11 +1,24 @@
 import { useId, useState } from 'react';
-import { MAX_REPAIR_DESCRIPTION_LENGTH } from '@garage/shared';
+import { MAX_REPAIR_DESCRIPTION_LENGTH, REPAIR_PROBLEMS_BY_KIND, type ItemKind, type RepairProblem } from '@garage/shared';
 
 import { createRepair } from '../api.js';
 
-/** Lets anyone at the kiosk describe a problem with a piece of equipment. */
-export function RepairReport({ itemId, itemName }: { itemId: string; itemName: string }): JSX.Element {
+export const PROBLEM_LABELS: Record<RepairProblem, string> = {
+  broken: 'Broken',
+  missing: "Can't find it",
+  low: 'Running low',
+};
+
+interface Props {
+  itemId: string;
+  itemName: string;
+  kind: ItemKind;
+}
+
+/** Lets anyone at the kiosk report a problem with an item. Every report goes to the repair queue. */
+export function RepairReport({ itemId, itemName, kind }: Props): JSX.Element {
   const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState<RepairProblem | null>(null);
   const [description, setDescription] = useState('');
   const [hazard, setHazard] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -18,12 +31,23 @@ export function RepairReport({ itemId, itemName }: { itemId: string; itemName: s
     return <button type="button" onClick={() => setOpen(true)}>Report a problem</button>;
   }
 
+  const broken = problem === 'broken';
+  const ready = problem !== null && (!broken || description.trim() !== '');
+
+  const reset = (): void => {
+    setOpen(false);
+    setProblem(null);
+    setDescription('');
+    setHazard(false);
+    setError(null);
+  };
+
   const submit = async (): Promise<void> => {
-    if (busy || !description.trim()) return;
+    if (busy || !ready || !problem) return;
     setBusy(true);
     setError(null);
     try {
-      await createRepair({ itemId, description: description.trim(), hazard });
+      await createRepair({ itemId, problem, description: description.trim(), hazard: broken && hazard });
       setSent(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not send the report.');
@@ -41,30 +65,49 @@ export function RepairReport({ itemId, itemName }: { itemId: string; itemName: s
         void submit();
       }}
     >
-      <label htmlFor={descriptionId}>What&apos;s wrong?</label>
-      <textarea
-        id={descriptionId}
-        rows={3}
-        required
-        maxLength={MAX_REPAIR_DESCRIPTION_LENGTH}
-        value={description}
-        disabled={busy}
-        autoFocus
-        onChange={(event) => setDescription(event.target.value)}
-      />
-      <label className="inline-check">
-        <input type="checkbox" checked={hazard} disabled={busy} onChange={(event) => setHazard(event.target.checked)} />
-        This is a safety hazard
-      </label>
+      <fieldset className="repair-problems" disabled={busy}>
+        <legend>What&apos;s the problem?</legend>
+        {REPAIR_PROBLEMS_BY_KIND[kind].map((option, index) => (
+          <label key={option} className="inline-check">
+            <input
+              type="radio"
+              name="repair-problem"
+              value={option}
+              checked={problem === option}
+              autoFocus={index === 0}
+              onChange={() => {
+                setProblem(option);
+                if (option !== 'broken') setHazard(false);
+              }}
+            />
+            {PROBLEM_LABELS[option]}
+          </label>
+        ))}
+      </fieldset>
+      {problem ? (
+        <>
+          <label htmlFor={descriptionId}>{broken ? "What's wrong?" : 'Details (optional)'}</label>
+          <textarea
+            id={descriptionId}
+            rows={3}
+            required={broken}
+            maxLength={MAX_REPAIR_DESCRIPTION_LENGTH}
+            value={description}
+            disabled={busy}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          {broken ? (
+            <label className="inline-check">
+              <input type="checkbox" checked={hazard} disabled={busy} onChange={(event) => setHazard(event.target.checked)} />
+              This is a safety hazard
+            </label>
+          ) : null}
+        </>
+      ) : null}
       {error ? <p className="error" role="alert">{error}</p> : null}
       <div className="repair-report-actions">
-        <button type="submit" disabled={busy || !description.trim()}>{busy ? 'Sending...' : 'Send report'}</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => {
-          setOpen(false);
-          setDescription('');
-          setHazard(false);
-          setError(null);
-        }}>Cancel</button>
+        <button type="submit" disabled={busy || !ready}>{busy ? 'Sending...' : 'Send report'}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={reset}>Cancel</button>
       </div>
     </form>
   );

@@ -14,6 +14,8 @@ const notification = (extra: Partial<RepairNotification> = {}): RepairNotificati
   subject: '[SAFETY HAZARD] Repair needed: Band Saw',
   text: 'A problem was reported with Band Saw.',
   repairId: 'rep-1',
+  problem: 'broken',
+  headline: 'Repair needed',
   itemName: 'Band Saw',
   location: 'Common Makerspace → Workbench B',
   hazard: true,
@@ -96,6 +98,16 @@ test('non-hazard cards are not highlighted and omit the queue link when no app U
   assert.equal(card.body[0]?.color, 'Default');
   assert.equal(card.body[0]?.text, 'Repair needed');
   assert.equal(card.actions, undefined);
+});
+
+test("can't-find and running-low reports use their own headline and omit empty details", async () => {
+  await new WebhookRepairNotifier(url).send(notification({
+    problem: 'missing', headline: "Can't find it", hazard: false, description: '',
+  }));
+  const card = cardFrom(received[0]?.body);
+  assert.equal(card.body[0]?.text, "Can't find it");
+  assert.equal(card.body.some((block) => block.text === 'Details'), false);
+  assert.equal(card.body.filter((block) => block.type === 'RichTextBlock').length, 2);
 });
 
 test('a rejected webhook call throws without revealing the signed URL', async () => {

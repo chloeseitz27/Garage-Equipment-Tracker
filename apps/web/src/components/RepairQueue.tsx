@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { formatLocationPath, getLocationPath, REPAIR_STATUSES, type Item, type Location, type Repair, type RepairStatus } from '@garage/shared';
 
 import { fetchRepairs, updateRepairStatus } from '../api.js';
+import { PROBLEM_LABELS } from './RepairReport.js';
 
 interface Props {
   items: Item[];
@@ -16,16 +17,25 @@ const STATUS_LABELS: Record<RepairStatus, string> = {
   fixed: 'Fixed',
 };
 
-const ITEM_STATUS_LABELS: Record<string, string> = {
+const ITEM_STATE_LABELS: Record<string, string> = {
   available: 'Available',
   'in-use': 'In use',
   'out-for-repair': 'Out for repair',
+  'in-stock': 'In stock',
+  low: 'Low',
+  out: 'Out',
+};
+
+const itemState = (item: Item): string => {
+  const state = item.kind === 'equipment' ? item.status : item.stockLevel;
+  return ITEM_STATE_LABELS[state] ?? state;
 };
 
 /**
- * Repair reports from the kiosk. Volunteers are notified when a report arrives;
+ * Problem reports from the kiosk: broken items, items people can't find, and
+ * consumables running low. Volunteers are notified when a report arrives;
  * staff move it from open to fixed here. Reports never change the item, so
- * marking it out for repair is a separate, deliberate edit.
+ * correcting it is a separate, deliberate edit.
  */
 export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Element {
   const [repairs, setRepairs] = useState<Repair[] | null>(null);
@@ -68,8 +78,9 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
         {activeCount > 0 ? <span className="badge">{activeCount} active</span> : <span className="muted">— all clear</span>}
       </h3>
       <p className="muted small">
-        Problems reported from the kiosk. Volunteers are notified of each new report. Reports don&apos;t change
-        the item; edit it to mark it out for repair.
+        Problems reported from the kiosk: broken items, items people can&apos;t find, and supplies running low.
+        Volunteers are notified of each new report. Reports don&apos;t change the item; edit it to correct its
+        location, status, or stock.
       </p>
 
       <label className="inline-check">
@@ -103,14 +114,15 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
                 <div className="repair-summary">
                   <span className="tree-name">
                     {item?.name ?? repair.itemId}
+                    <span className="kind">{PROBLEM_LABELS[repair.problem]}</span>
                     {repair.hazard ? <span className="kind kind-safety">Safety hazard</span> : null}
                   </span>
                   <span className="muted small">
                     Reported {new Date(repair.createdAt).toLocaleString()}
                     {item ? ` · ${formatLocationPath(getLocationPath(locations, item.locationId))}` : ''}
-                    {item?.kind === 'equipment' ? ` · Item: ${ITEM_STATUS_LABELS[item.status] ?? item.status}` : ''}
+                    {item ? ` · Item: ${itemState(item)}` : ''}
                   </span>
-                  <p className="repair-description">{repair.description}</p>
+                  {repair.description ? <p className="repair-description">{repair.description}</p> : null}
                 </div>
                 <span className="tree-actions">
                   <label className="visually-hidden" htmlFor={`repair-status-${repair.id}`}>Status</label>

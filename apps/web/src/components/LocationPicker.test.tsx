@@ -1490,7 +1490,7 @@ test('catalog sections share one navigation bar without a separate Bulk entry ta
   const navigation = host.querySelector('nav[aria-label="Catalog sections"]');
   assert.ok(navigation);
   assert.deepEqual([...navigation.querySelectorAll('a')].map((node) => node.textContent?.trim()),
-    ['Items', 'Locations', 'Categories', 'Flag queue', 'Repairs', 'Recycle bin']);
+    ['Items', 'Locations', 'Categories', 'Repairs', 'Recycle bin']);
   assert.equal(navigation.querySelector('[aria-current="page"]')?.textContent?.trim(), 'Items');
   await click(link('Locations'));
   assert.equal(navigation.querySelector('[aria-current="page"]')?.textContent?.trim(), 'Locations');
@@ -1636,7 +1636,7 @@ const mockAppApi = (staff = true): void => {
     if (url === '/api/auth/session') return jsonResponse({ staff });
     if (url === '/api/auth/login') { staff = true; return jsonResponse({ staff }); }
     if (url === '/api/auth/logout') { staff = false; return jsonResponse({ staff }); }
-    if (url === '/api/flags') return jsonResponse([]);
+    if (url === '/api/repairs') return jsonResponse([]);
     throw new Error(`Unexpected request: ${url}`);
   };
 };
@@ -2015,23 +2015,26 @@ test('the browser router follows real popstate events for browser Back and Forwa
   assert.ok(host.querySelector('.manager .tree'));
 });
 
-test('flag-queue bookmarks preserve Show resolved in the URL', async () => {
+test('old flag-queue bookmarks open the repair queue, whose Show fixed setting is bookmarkable', async () => {
   mockAppApi();
   const respond = globalThis.fetch;
-  globalThis.fetch = (url, init) => url === '/api/flags' ? Promise.resolve(jsonResponse([
-    { id: 'report', itemId: 'tool2', type: 'not-here', createdAt: '2026-09-17T00:00:00Z', resolved: true },
+  globalThis.fetch = (url, init) => url === '/api/repairs' ? Promise.resolve(jsonResponse([
+    { id: 'report', itemId: 'tool2', problem: 'missing', description: '', hazard: false, status: 'fixed',
+      createdAt: '2026-09-17T00:00:00Z', updatedAt: '2026-09-17T00:00:00Z' },
   ])) : respond(url, init);
-  await render(createElement(App), '/manage/flags?resolved=1');
+  await render(createElement(App), '/manage/flags');
+  assert.equal(currentUrl(), '/manage/repairs');
+  assert.equal(host.querySelector('.flat-list li.resolved'), null);
+
   const checkbox = host.querySelector<HTMLInputElement>('.inline-check input');
   assert.ok(checkbox);
-  assert.equal(checkbox.checked, true);
-  assert.ok(host.querySelector('.flat-list li.resolved'));
   await click(checkbox);
-  assert.equal(currentUrl(), '/manage/flags');
-  assert.equal(host.querySelector('.flat-list li.resolved'), null);
-  await click(button('History back'));
-  assert.equal(checkbox.checked, true);
+  assert.equal(currentUrl(), '/manage/repairs?fixed=1');
   assert.ok(host.querySelector('.flat-list li.resolved'));
+  assert.match(host.querySelector('.flat-list li.resolved')?.textContent ?? '', /Can't find it/);
+  await click(button('History back'));
+  assert.equal(checkbox.checked, false);
+  assert.equal(host.querySelector('.flat-list li.resolved'), null);
 });
 
 test('bulk Save and row Delete use labeled icons without visible text', async () => {

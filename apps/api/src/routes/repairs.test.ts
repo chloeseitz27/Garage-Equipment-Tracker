@@ -43,7 +43,8 @@ beforeEach(async () => {
     ])),
     writeFile(join(directory, 'locations.json'), JSON.stringify(locations)),
     writeFile(join(directory, 'categories.json'), JSON.stringify([{ id: 'cat-wood', name: 'Woodworking' }])),
-    writeFile(join(directory, 'flags.json'), '[]'),
+    // A leftover flags.json from the retired flag queue is ignored, even if it's inconsistent.
+    writeFile(join(directory, 'flags.json'), JSON.stringify([{ id: 'flg-1', itemId: 'itm-gone', type: 'not-here' }])),
   ]);
   repository = new JsonCatalogRepository(directory);
   await repository.load();
@@ -86,7 +87,7 @@ const staff = (path: string, init: RequestInit = {}): Promise<Response> => fetch
 });
 
 test('anyone can report a problem; it is saved as open and volunteers are notified', async () => {
-  const response = await report({ itemId: 'itm-saw', description: '  Blade guard is cracked  ', hazard: true });
+  const response = await report({ itemId: 'itm-saw', problem: 'broken', description: '  Blade guard is cracked  ', hazard: true });
   assert.equal(response.status, 201);
   const body = await response.json() as { id: string };
   assert.deepEqual(Object.keys(body), ['id']);
@@ -94,6 +95,7 @@ test('anyone can report a problem; it is saved as open and volunteers are notifi
   const [repair] = await repository.getRepairs();
   assert.equal(repair?.id, body.id);
   assert.equal(repair?.status, 'open');
+  assert.equal(repair?.problem, 'broken');
   assert.equal(repair?.description, 'Blade guard is cracked');
   assert.equal(repair?.hazard, true);
   // Reports never change the item; staff decide whether to mark it out for repair.
@@ -111,11 +113,14 @@ test('anyone can report a problem; it is saved as open and volunteers are notifi
 
 test('invalid reports are rejected without saving or notifying', async () => {
   for (const [body, status, error] of [
-    [{ itemId: 'itm-saw', description: '   ' }, 400, /Describe the problem/],
-    [{ itemId: 'itm-saw', description: 'x'.repeat(1001) }, 400, /under 1000 characters/],
-    [{ itemId: 'itm-missing', description: 'Broken' }, 404, /Item not found/],
-    [{ itemId: 'itm-old-saw', description: 'Broken' }, 404, /Item not found/],
-    [{ itemId: 'itm-glue', description: 'Leaking' }, 400, /only be reported for equipment/],
+    [{ itemId: 'itm-saw', problem: 'broken', description: '   ' }, 400, /Describe the problem/],
+    [{ itemId: 'itm-saw', problem: 'broken', description: 'x'.repeat(1001) }, 400, /under 1000 characters/],
+    [{ itemId: 'itm-missing', problem: 'broken', description: 'Broken' }, 404, /Item not found/],
+    [{ itemId: 'itm-old-saw', problem: 'broken', description: 'Broken' }, 404, /Item not found/],
+    [{ itemId: 'itm-saw', description: 'No problem type' }, 400, /Required|Invalid/],
+    [{ itemId: 'itm-glue', problem: 'broken', description: 'Leaking' }, 400, /missing or running low/],
+    [{ itemId: 'itm-saw', problem: 'low' }, 400, /broken or missing/],
+    [{ itemId: 'itm-saw', problem: 'missing', hazard: true }, 400, /Only broken items/],
   ] as const) {
     const response = await report(body);
     assert.equal(response.status, status);
@@ -128,23 +133,23 @@ test('invalid reports are rejected without saving or notifying', async () => {
 test('a notification failure still saves the report and succeeds for the reporter', async (t) => {
   t.mock.method(console, 'error', () => {});
   failNotifications = true;
-  const response = await report({ itemId: 'itm-saw', description: 'Motor will not start' });
+  const response = await report({ itemId: 'itm-saw', problem: 'broken', description: 'Motor will not start' });
   assert.equal(response.status, 201);
   assert.equal((await repository.getRepairs()).length, 1);
 });
 
 test('reports are rate limited because each one notifies volunteers', async () => {
   for (let index = 0; index < 10; index++) {
-    assert.equal((await report({ itemId: 'itm-saw', description: `Report ${index}` })).status, 201);
+    assert.equal((await report({ itemId: 'itm-saw', problem: 'missing', description: `Report ${index}` })).status, 201);
   }
-  assert.equal((await report({ itemId: 'itm-saw', description: 'One too many' })).status, 429);
+  assert.equal((await report({ itemId: 'itm-saw', problem: 'missing', description: 'One too many' })).status, 429);
   assert.equal((await repository.getRepairs()).length, 10);
 });
 
 test('only staff can list repairs and change their status, which persists', async () => {
-  const first = await (await report({ itemId: 'itm-saw', description: 'First' })).json() as { id: string };
+  const first = await (await report({ itemId: 'itm-saw', problem: 'broken', description: 'First' })).json() as { id: string };
   await new Promise((resolve) => setTimeout(resolve, 5));
-  await report({ itemId: 'itm-saw', description: 'Second' });
+  await report({ itemId: 'itm-saw', problem: 'broken', description: 'Second' });
 
   assert.equal((await fetch(`${base}/api/repairs`)).status, 401);
   const anonymousPatch = await fetch(`${base}/api/repairs/${first.id}`, {
@@ -172,7 +177,7 @@ test('only staff can list repairs and change their status, which persists', asyn
 test('notification text keeps the subject to one line and omits hazard and link lines when absent', () => {
   const notification = composeRepairNotification({
     repair: {
-      id: 'rep-1', itemId: 'itm-saw', description: 'Line one\nLine two', hazard: false,
+      id: 'rep-1', itemId: 'itm-saw', problem: 'broken', description: 'Line one\nLine two', hazard: false,
       status: 'open', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z',
     },
     item: equipment('itm-saw', { name: 'Band\nSaw' }),
@@ -182,4 +187,36 @@ test('notification text keeps the subject to one line and omits hazard and link 
   assert.equal(notification.queueUrl, undefined);
   assert.doesNotMatch(notification.text, /SAFETY HAZARD|Repair queue/);
   assert.match(notification.text, /Line one\nLine two/);
+});
+
+test("equipment can be reported broken or missing, consumables missing or running low, details optional except broken", async () => {
+  for (const body of [
+    { itemId: 'itm-saw', problem: 'missing' },
+    { itemId: 'itm-glue', problem: 'missing', description: 'Not on Workbench B' },
+    { itemId: 'itm-glue', problem: 'low' },
+  ]) {
+    assert.equal((await report(body)).status, 201);
+  }
+  const repairs = await repository.getRepairs();
+  assert.deepEqual(repairs.map((repair) => [repair.itemId, repair.problem, repair.description, repair.hazard]), [
+    ['itm-saw', 'missing', '', false],
+    ['itm-glue', 'missing', 'Not on Workbench B', false],
+    ['itm-glue', 'low', '', false],
+  ]);
+  assert.deepEqual(sent.map((notification) => notification.subject), [
+    "Can't find it: Band Saw",
+    "Can't find it: Wood Glue",
+    'Running low: Wood Glue',
+  ]);
+  assert.doesNotMatch(sent[0]?.text ?? '', /Details:/);
+});
+
+test('reports saved before problem types existed load as broken', async () => {
+  await writeFile(join(directory, 'repairs.json'), JSON.stringify([{
+    id: 'rep-old', itemId: 'itm-saw', description: 'Wobbles', hazard: false,
+    status: 'open', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z',
+  }]));
+  const reloaded = new JsonCatalogRepository(directory);
+  await reloaded.load();
+  assert.equal((await reloaded.getRepairs())[0]?.problem, 'broken');
 });

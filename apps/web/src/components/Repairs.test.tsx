@@ -37,7 +37,7 @@ const catalog = {
   categories: [{ id: 'wood', name: 'Woodworking' }],
 };
 const repair = (id: string, extra: Partial<Repair> = {}): Repair => ({
-  id, itemId: 'saw', description: 'Blade wobbles', hazard: false, status: 'open',
+  id, itemId: 'saw', problem: 'broken', description: 'Blade wobbles', hazard: false, status: 'open',
   createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', ...extra,
 });
 
@@ -86,29 +86,82 @@ const renderDetail = async (item: Item): Promise<void> => {
   await act(() => root.render(createElement(ItemDetail, { record, locations: catalog.locations, onClose: () => {} })));
 };
 
-test('equipment details let anyone describe a problem, mark a hazard, and send it', async () => {
+const choose = async (label: string): Promise<void> => {
+  const radio = [...host.querySelectorAll<HTMLInputElement>('.repair-problems input[type="radio"]')]
+    .find((input) => input.parentElement?.textContent?.trim() === label);
+  assert.ok(radio, `Missing problem option: ${label}`);
+  await click(radio);
+};
+const problemOptions = (): string[] =>
+  [...host.querySelectorAll('.repair-problems label')].map((label) => label.textContent?.trim() ?? '');
+
+test('items have one Report a problem action and no separate Not here, Running low, or Out buttons', async () => {
+  for (const item of [saw, glue]) {
+    await renderDetail(item);
+    const labels = [...host.querySelectorAll('.item-detail button')].map((node) => node.textContent?.trim());
+    assert.ok(labels.includes('Report a problem'));
+    for (const retired of ['Not here', 'Running low', 'Out']) assert.equal(labels.includes(retired), false);
+  }
+});
+
+test('broken equipment needs a description, can be marked a hazard, and sends the problem type', async () => {
   await renderDetail(saw);
   await click(button('Report a problem'));
-  const send = button('Send report');
-  assert.equal(send.disabled, true);
+  assert.deepEqual(problemOptions(), ['Broken', "Can't find it"]);
+  assert.equal(button('Send report').disabled, true);
+  assert.equal(host.querySelector('.repair-report textarea'), null);
+
+  await choose('Broken');
+  assert.equal(button('Send report').disabled, true);
   const field = host.querySelector<HTMLTextAreaElement>('.repair-report textarea');
-  assert.ok(field);
-  await type(field, '  Blade guard is cracked ');
+  assert.ok(field?.required);
+  await type(field!, '  Blade guard is cracked ');
   await click(host.querySelector<HTMLInputElement>('.repair-report input[type="checkbox"]')!);
   await click(button('Send report'));
 
   assert.equal(requests.length, 1);
   assert.equal(requests[0]?.url, '/api/repairs');
   assert.equal(requests[0]?.options?.method, 'POST');
-  assert.deepEqual(JSON.parse(String(requests[0]?.options?.body)), { itemId: 'saw', description: 'Blade guard is cracked', hazard: true });
+  assert.deepEqual(JSON.parse(String(requests[0]?.options?.body)), {
+    itemId: 'saw', problem: 'broken', description: 'Blade guard is cracked', hazard: true,
+  });
   assert.match(host.querySelector('[role="status"]')?.textContent ?? '', /Volunteers have been notified/);
   assert.equal(host.querySelector('.repair-report'), null);
 });
 
-test('a failed report keeps the description for retry, and cancel discards it without sending', async () => {
+test("can't-find reports need no details and switching away from Broken clears the hazard", async () => {
+  await renderDetail(saw);
+  await click(button('Report a problem'));
+  await choose('Broken');
+  await click(host.querySelector<HTMLInputElement>('.repair-report input[type="checkbox"]')!);
+  await choose("Can't find it");
+  assert.equal(host.querySelector('.repair-report input[type="checkbox"]'), null);
+  assert.equal(host.querySelector<HTMLTextAreaElement>('.repair-report textarea')?.required, false);
+  assert.equal(button('Send report').disabled, false);
+  await click(button('Send report'));
+  assert.deepEqual(JSON.parse(String(requests[0]?.options?.body)), {
+    itemId: 'saw', problem: 'missing', description: '', hazard: false,
+  });
+});
+
+test('consumables offer can\'t find it and running low, with optional details and no hazard', async () => {
+  await renderDetail(glue);
+  await click(button('Report a problem'));
+  assert.deepEqual(problemOptions(), ["Can't find it", 'Running low']);
+  await choose('Running low');
+  assert.equal(host.querySelector('.repair-report input[type="checkbox"]'), null);
+  await type(host.querySelector<HTMLTextAreaElement>('.repair-report textarea')!, 'Last bottle');
+  await click(button('Send report'));
+  assert.deepEqual(JSON.parse(String(requests[0]?.options?.body)), {
+    itemId: 'glue', problem: 'low', description: 'Last bottle', hazard: false,
+  });
+});
+
+test('a failed report keeps the draft for retry, and cancel discards it without sending', async () => {
   respond = async () => Response.json({ error: 'Too many requests — try again in a moment.' }, { status: 429 });
   await renderDetail(saw);
   await click(button('Report a problem'));
+  await choose('Broken');
   await type(host.querySelector<HTMLTextAreaElement>('.repair-report textarea')!, 'Motor hums');
   await click(button('Send report'));
   assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Too many requests/);
@@ -117,13 +170,10 @@ test('a failed report keeps the description for retry, and cancel discards it wi
   await click(button('Cancel'));
   assert.equal(host.querySelector('.repair-report'), null);
   await click(button('Report a problem'));
-  assert.equal(host.querySelector<HTMLTextAreaElement>('.repair-report textarea')?.value, '');
+  assert.equal(host.querySelector('.repair-report textarea'), null);
+  assert.equal(problemOptions().length, 2);
+  assert.equal(host.querySelector<HTMLInputElement>('.repair-problems input:checked'), null);
   assert.equal(requests.length, 1);
-});
-
-test('consumables have no repair report', async () => {
-  await renderDetail(glue);
-  assert.equal([...host.querySelectorAll('button')].some((node) => node.textContent === 'Report a problem'), false);
 });
 
 test('the repair queue hides fixed repairs by default, highlights hazards, and updates status', async () => {
@@ -146,7 +196,7 @@ test('the repair queue hides fixed repairs by default, highlights hazards, and u
   assert.match(host.querySelector('h3')?.textContent ?? '', /1 active/);
   const rows = host.querySelectorAll('.repair-list li');
   assert.equal(rows.length, 1);
-  assert.match(rows[0]?.textContent ?? '', /Band Saw.*Safety hazard/);
+  assert.match(rows[0]?.textContent ?? '', /Band Saw.*Broken.*Safety hazard/);
   assert.match(rows[0]?.textContent ?? '', /Shop → Bench B?/);
   assert.match(rows[0]?.textContent ?? '', /Item: Available/);
   assert.doesNotMatch(host.textContent ?? '', /Already fixed/);
@@ -187,4 +237,22 @@ test('a failed status update shows an error and keeps the saved status', async (
   });
   assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Staff sign-in required/);
   assert.equal(host.querySelector<HTMLSelectElement>('.repair-list select')?.value, 'open');
+});
+
+test('the repair queue labels running-low and can\'t-find reports, shows stock, and omits empty details', async () => {
+  respond = async () => Response.json([
+    repair('rep-low', { itemId: 'glue', problem: 'low', description: '' }),
+    repair('rep-missing', { problem: 'missing', description: '' }),
+  ]);
+  router = createMemoryRouter([{
+    path: '*',
+    element: createElement(RepairQueue, { items: catalog.items, locations: catalog.locations, onEditItem: () => {} }),
+  }]);
+  const active = router;
+  await act(async () => { root.render(createElement(RouterProvider, { router: active })); });
+  const rows = [...host.querySelectorAll('.repair-list li')];
+  assert.match(rows[0]?.textContent ?? '', /Wood Glue.*Running low.*Item: In stock/);
+  assert.match(rows[1]?.textContent ?? '', /Band Saw.*Can't find it/);
+  assert.equal(host.querySelectorAll('.repair-description').length, 0);
+  assert.equal(host.querySelectorAll('.kind-safety').length, 0);
 });

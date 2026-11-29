@@ -4,6 +4,7 @@ import {
   createRepairSchema,
   getLocationPath,
   isRetired,
+  REPAIR_PROBLEMS_BY_KIND,
   updateRepairSchema,
 } from '@garage/shared';
 
@@ -13,9 +14,10 @@ import { composeRepairNotification, type RepairNotifier } from '../notifications
 import type { CatalogRepository } from '../repository/catalog-repository.js';
 
 /**
- * Repair reports. Anyone can report a problem with equipment; volunteers are
- * notified, and staff track the repair in Manage. Reports never change the
- * item: staff decide whether to mark it out for repair.
+ * Problem reports: the only write path for anonymous users. Anyone can report
+ * an item as broken, missing, or (for consumables) running low; volunteers are
+ * notified, and staff track each report in the repair queue. Reports never
+ * change the item: staff decide what to change.
  */
 export function repairRoutes(
   repository: CatalogRepository,
@@ -40,8 +42,12 @@ export function repairRoutes(
         res.status(404).json({ error: 'Item not found' });
         return;
       }
-      if (item.kind !== 'equipment') {
-        res.status(400).json({ error: 'Repairs can only be reported for equipment' });
+      if (!(REPAIR_PROBLEMS_BY_KIND[item.kind] as readonly string[]).includes(parsed.data.problem)) {
+        res.status(400).json({
+          error: item.kind === 'equipment'
+            ? 'Equipment can be reported as broken or missing'
+            : 'Consumables can be reported as missing or running low',
+        });
         return;
       }
 

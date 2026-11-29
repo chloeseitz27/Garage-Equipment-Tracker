@@ -11,7 +11,6 @@ import {
   locationHierarchyProblem,
   prepareLocation,
   LOCATION_WRITE_BATCH_LIMIT,
-  resolveFlagSchema,
   resolveLocationMap,
   updateCategorySchema,
   updateItemSchema,
@@ -431,31 +430,6 @@ export function staffRoutes(repository: CatalogRepository): Router {
 
       await repository.deleteCategory(id);
       res.status(204).end();
-    }),
-  );
-
-  router.get(
-    '/flags',
-    asyncHandler(async (_req, res) => {
-      res.json(await repository.getFlags());
-    }),
-  );
-
-  router.patch(
-    '/flags/:id',
-    asyncHandler(async (req, res) => {
-      const parsed = resolveFlagSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid flag update', details: parsed.error.issues });
-        return;
-      }
-
-      const flag = await repository.setFlagResolved(req.params.id ?? '', parsed.data.resolved);
-      if (!flag) {
-        res.status(404).json({ error: 'Flag not found' });
-        return;
-      }
-      res.json(flag);
     }),
   );
 

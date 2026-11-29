@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { assignLocationIdentities, createFlagSchema, getLocationPath, publicCatalog, type ItemDetail, type CatalogResponse } from '@garage/shared';
+import { assignLocationIdentities, getLocationPath, publicCatalog, type ItemDetail, type CatalogResponse } from '@garage/shared';
 import { isStaff } from '../auth.js';
 
 import { asyncHandler } from '../middleware.js';
@@ -38,27 +38,6 @@ export function publicRoutes(repository: CatalogRepository): Router {
       const visibleItem = visible.items[0]!;
       const detail: ItemDetail = { ...visibleItem, locationPath: getLocationPath(visible.locations, visibleItem.locationId) };
       res.set('Cache-Control', 'private, no-store').vary('Cookie').json(detail);
-    }),
-  );
-
-  // The only write path available to anonymous users (product-spec.md §6.4).
-  // Flags create a staff queue entry; they never mutate the item record.
-  router.post(
-    '/flags',
-    asyncHandler(async (req, res) => {
-      const parsed = createFlagSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid flag', details: parsed.error.issues });
-        return;
-      }
-
-      const item = await repository.getItem(parsed.data.itemId);
-      if (!item) {
-        res.status(404).json({ error: 'Item not found' });
-        return;
-      }
-
-      res.status(201).json(await repository.addFlag(parsed.data));
     }),
   );
 

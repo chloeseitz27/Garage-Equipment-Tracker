@@ -21,8 +21,8 @@ const catalogFixture = (): CatalogResponse => ({
 
 function setup() {
   const state = { catalog: catalogFixture(), reads: 0, writes: [] as string[] };
-  const flag = { id: 'flag', itemId: 'camera', type: 'not-here' as const,
-    createdAt: '2026-09-18T00:00:00Z', resolved: false };
+  const repair = { id: 'rep-1', itemId: 'camera', problem: 'missing' as const, description: '', hazard: false,
+    status: 'open' as const, createdAt: '2026-09-18T00:00:00Z', updatedAt: '2026-09-18T00:00:00Z' };
   const write = async <T>(method: string, result: T): Promise<T> => {
     state.writes.push(method);
     return result;
@@ -43,9 +43,9 @@ function setup() {
     createCategory: (input) => write('createCategory', { ...input, id: 'new-category' }),
     saveCategory: () => write('saveCategory', undefined),
     deleteCategory: () => write('deleteCategory', undefined),
-    getFlags: async () => [flag],
-    addFlag: async () => flag,
-    setFlagResolved: async (_id, resolved) => ({ ...flag, resolved }),
+    getRepairs: async () => [repair],
+    addRepair: async () => repair,
+    setRepairStatus: async (_id, status) => ({ ...repair, status }),
   };
   return { repository, state };
 }
@@ -200,17 +200,18 @@ test('query failures and invalid payloads never silently serve an expired entry'
   assert.deepEqual(await cache.getItems(), state.catalog.items);
 });
 
-test('flag reads and writes bypass caching and preserve their return values and errors', async () => {
+test('repair reads and writes bypass caching and preserve their return values and errors', async () => {
   const { repository, state } = setup();
   const cache = new CachedCatalogRepository(repository);
   await cache.getItems();
-  const flag = await cache.addFlag({ itemId: 'camera', type: 'not-here' });
-  assert.deepEqual(await cache.getFlags(), [flag]);
-  assert.deepEqual(await cache.setFlagResolved(flag.id, true), { ...flag, resolved: true });
-  repository.getFlags = async () => [];
-  assert.deepEqual(await cache.getFlags(), []);
-  repository.addFlag = async () => { throw new Error('Flag write failed'); };
-  await assert.rejects(cache.addFlag({ itemId: 'camera', type: 'not-here' }), /Flag write failed/);
+  const report = { itemId: 'camera', problem: 'missing' as const, description: '', hazard: false };
+  const repair = await cache.addRepair(report);
+  assert.deepEqual(await cache.getRepairs(), [repair]);
+  assert.deepEqual(await cache.setRepairStatus(repair.id, 'fixed'), { ...repair, status: 'fixed' });
+  repository.getRepairs = async () => [];
+  assert.deepEqual(await cache.getRepairs(), []);
+  repository.addRepair = async () => { throw new Error('Repair write failed'); };
+  await assert.rejects(cache.addRepair(report), /Repair write failed/);
   await cache.getItems();
   assert.equal(state.reads, 1);
 });

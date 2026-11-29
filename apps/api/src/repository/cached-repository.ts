@@ -3,7 +3,6 @@ import {
   type CatalogResponse,
   type Category,
   type CreateItemInput,
-  type Flag,
   type Item,
   type Location,
   type Repair,
@@ -125,24 +124,12 @@ export class CachedCatalogRepository implements CatalogRepository {
     return this.write(() => this.repository.deleteCategory(id));
   }
 
-  getFlags(): Promise<Flag[]> {
-    return this.repository.getFlags();
-  }
-
-  addFlag(flag: Omit<Flag, 'id' | 'createdAt' | 'resolved'>): Promise<Flag> {
-    return this.repository.addFlag(flag);
-  }
-
-  setFlagResolved(id: string, resolved: boolean): Promise<Flag | null> {
-    return this.repository.setFlagResolved(id, resolved);
-  }
-
-  // Repairs, like flags, are not catalog data and are never cached.
+  // Repairs are not catalog data and are never cached.
   getRepairs(): Promise<Repair[]> {
     return this.repository.getRepairs();
   }
 
-  addRepair(repair: Pick<Repair, 'itemId' | 'description' | 'hazard'>): Promise<Repair> {
+  addRepair(repair: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair> {
     return this.repository.addRepair(repair);
   }
 
