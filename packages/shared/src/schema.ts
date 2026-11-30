@@ -121,6 +121,7 @@ export const categorySchema = z.object({
 export const REPAIR_STATUSES = ['open', 'in-progress', 'fixed'] as const;
 export const REPAIR_PROBLEMS = ['broken', 'missing', 'low'] as const;
 export const MAX_REPAIR_DESCRIPTION_LENGTH = 1000;
+export const MAX_REPAIR_ASSIGNEE_LENGTH = 80;
 export const repairStatusSchema = z.enum(REPAIR_STATUSES);
 export const repairProblemSchema = z.enum(REPAIR_PROBLEMS);
 
@@ -134,13 +135,15 @@ export const repairSchema = z.object({
   id: idSchema,
   itemId: idSchema,
   /**
-   * Not named 	ype: Cosmos uses 	ype as the partition key on every document.
+   * Not named `type`: Cosmos uses `type` as the partition key on every document.
    * Reports created before problem types existed were all broken-equipment reports.
    */
   problem: repairProblemSchema.default('broken'),
   description: z.string().max(MAX_REPAIR_DESCRIPTION_LENGTH).default(''),
   hazard: z.boolean(),
   status: repairStatusSchema,
+  /** Who's working on it (in progress) or fixed it. Staff share a sign-in, so it's typed. */
+  assignee: z.string().max(MAX_REPAIR_ASSIGNEE_LENGTH).default(''),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -166,8 +169,29 @@ export const createRepairSchema = z.object({
 });
 
 export const updateRepairSchema = z.object({
-  status: repairStatusSchema,
-});
+  status: repairStatusSchema.optional(),
+  assignee: z.string().trim()
+    .max(MAX_REPAIR_ASSIGNEE_LENGTH, `Keep the name under ${MAX_REPAIR_ASSIGNEE_LENGTH} characters`)
+    .optional(),
+}).refine((update) => update.status !== undefined || update.assignee !== undefined, 'Nothing to update');
+
+export const REPAIR_ASSIGNEE_REQUIRED = "Enter who's on it before moving a repair to In progress";
+
+/**
+ * The status and name a repair ends up with after a staff update. Moving back
+ * to Open clears the name; In progress always needs one; Fixed keeps it as
+ * the person who fixed it. Returns an error message when the update isn't allowed.
+ */
+export function applyRepairUpdate(
+  current: { status: (typeof REPAIR_STATUSES)[number]; assignee: string },
+  update: z.infer<typeof updateRepairSchema>,
+): { status: (typeof REPAIR_STATUSES)[number]; assignee: string } | { error: string } {
+  const status = update.status ?? current.status;
+  if (status === 'open') return { status, assignee: '' };
+  const assignee = update.assignee ?? current.assignee;
+  if (status === 'in-progress' && !assignee) return { error: REPAIR_ASSIGNEE_REQUIRED };
+  return { status, assignee };
+}
 
 /** Staff item writes. The server owns `id` on create (technical-spec.md §3.2). */
 export const createItemSchema = z.preprocess(

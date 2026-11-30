@@ -448,6 +448,15 @@ header h1 {
   align-items: flex-start;
 }
 
+.repair-list .repair-assignee {
+  width: 10rem;
+}
+
+.repair-list .repair-assignee[aria-invalid='true'] {
+  border-color: #ff8080;
+  outline: 1px solid #ff8080;
+}
+
 .repair-summary {
   display: grid;
   gap: 0.3rem;

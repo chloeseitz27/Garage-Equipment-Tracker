@@ -244,7 +244,10 @@ detail and pick what's wrong:
   and offers an optional **safety hazard** checkbox. Other problems take
   optional details and can't be marked as hazards.
 - Every report goes into one queue, **Manage → Repairs**, where staff track it
-  as open, in progress, or fixed. A bell in the header shows signed-in staff
+  as open, in progress, or fixed. Moving a repair to in progress requires a
+  name in its **Who's on it** field, which can change while it's in progress,
+  stays when it's fixed, and clears if it's reopened. The last name used on a
+  device is pre-filled. A bell in the header shows signed-in staff
   how many repairs aren't fixed yet and opens the queue.
 - Every report notifies volunteers in a Teams channel. Hazard reports are
   highlighted. Email to the volunteer distribution group can be added later

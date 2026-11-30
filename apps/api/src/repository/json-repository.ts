@@ -8,15 +8,16 @@ import {
   itemsFileSchema,
   locationsFileSchema,
   repairsFileSchema,
+  applyRepairUpdate,
   type Category,
   type CreateItemInput,
   type Item,
   type Location,
   type Repair,
-  type RepairStatus,
+  type UpdateRepairInput,
 } from '@garage/shared';
 
-import type { CatalogRepository } from './catalog-repository.js';
+import { RepairUpdateError, type CatalogRepository } from './catalog-repository.js';
 
 /**
  * JSON files on disk, held in memory and rewritten on change.
@@ -168,6 +169,7 @@ export class JsonCatalogRepository implements CatalogRepository {
       ...input,
       id: `rep-${randomBytes(6).toString('hex')}`,
       status: 'open',
+      assignee: '',
       createdAt: now,
       updatedAt: now,
     };
@@ -177,10 +179,13 @@ export class JsonCatalogRepository implements CatalogRepository {
     return repair;
   }
 
-  async setRepairStatus(id: string, status: RepairStatus): Promise<Repair | null> {
+  async updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {
     const index = this.repairs.findIndex((candidate) => candidate.id === id);
     if (index === -1) return null;
-    const repair: Repair = { ...this.repairs[index]!, status, updatedAt: new Date().toISOString() };
+    const current = this.repairs[index]!;
+    const result = applyRepairUpdate(current, update);
+    if ('error' in result) throw new RepairUpdateError(result.error);
+    const repair: Repair = { ...current, ...result, updatedAt: new Date().toISOString() };
     const next = this.repairs.map((candidate, position) => (position === index ? repair : candidate));
     await this.persist('repairs.json', next);
     this.repairs = next;

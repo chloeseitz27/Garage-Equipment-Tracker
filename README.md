@@ -565,7 +565,9 @@ wrong: **Broken** or **Can't find it** for equipment, and **Can't find it** or
 **Running low** for consumables. Broken reports need a description and can be
 marked as a **safety hazard**; other details are optional. Every report
 notifies volunteers and appears in **Manage → Repairs**, where staff move it
-from open to in progress to fixed. For signed-in staff, a bell in the header
+from open to in progress to fixed. Moving a repair to in progress requires a
+name in **Who's on it**; the name stays when it's fixed and clears if it's
+reopened. For signed-in staff, a bell in the header
 shows how many repairs aren't fixed yet and opens the queue. Reports never change the item; use
 **Edit item** to correct its location, status, or stock. This replaces the
 earlier "Not here", "Running low", and "Out" buttons and the Flag queue.

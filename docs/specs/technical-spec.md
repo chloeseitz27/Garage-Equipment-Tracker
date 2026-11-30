@@ -110,6 +110,7 @@ interface Repair {             // product spec §6.4
   description: string;        // required for broken; may be empty otherwise
   hazard: boolean;            // broken only
   status: 'open' | 'in-progress' | 'fixed';
+  assignee: string;           // who's on it; required for in-progress, kept when fixed, cleared on open
   createdAt: string;
   updatedAt: string;
 }
@@ -333,8 +334,7 @@ interface CatalogRepository {
 
 Everything above the interface — API routes, search, the assistant's grounding
 layer — must go through it. The complete interface also covers bulk writes,
-location/category creation and deletion, and repair listing and status
-updates. JSON keeps local
+location/category creation and deletion, and repair listing and updates. JSON keeps local
 development usable without Azure; Cosmos is the deployed source of truth.
 
 ### 4.1 Honest limitations
@@ -417,7 +417,7 @@ REST, JSON, served by Express under `/api`.
 | `POST` | `/api/auth/logout` | staff | |
 | `POST` | `/api/repairs` | none | Problem report (product spec §6.4); rate limited; notifies volunteers |
 | `GET` | `/api/repairs` | staff | Reports, newest first |
-| `PATCH` | `/api/repairs/:id` | staff | Set status: `open`, `in-progress`, or `fixed` |
+| `PATCH` | `/api/repairs/:id` | staff | Set `status` (`open`, `in-progress`, `fixed`) and/or `assignee` |
 
 Reports are stored separately from the catalog (`repairs.json`, or the Cosmos
 `repair` partition) and are not cached. A missing `repairs.json` loads as
@@ -430,6 +430,13 @@ reports per IP per 10 minutes, because each one sends a message. The kiosk
 shares one IP, so this is also the kiosk's combined limit. The former
 `/api/flags` routes, flag data, and `flags.json` are retired; a leftover
 `flags.json` is ignored.
+
+Staff share one sign-in, so the person working on a repair is a typed
+`assignee` (up to 80 characters), not an account. `applyRepairUpdate`
+(`packages/shared`) applies one rule in both repositories: `in-progress`
+requires a non-empty name, `fixed` keeps it as the person who fixed it, and
+moving back to `open` clears it. The queue pre-fills the last name used on
+the device (local storage) for open repairs.
 
 Notifications go through a `RepairNotifier` interface
 (`apps/api/src/notifications.ts`). `composeRepairNotification` builds

@@ -11,7 +11,7 @@ import {
 import { requireStaff } from '../auth.js';
 import { asyncHandler, rateLimit } from '../middleware.js';
 import { composeRepairNotification, type RepairNotifier } from '../notifications.js';
-import type { CatalogRepository } from '../repository/catalog-repository.js';
+import { RepairUpdateError, type CatalogRepository } from '../repository/catalog-repository.js';
 
 /**
  * Problem reports: the only write path for anonymous users. Anyone can report
@@ -85,11 +85,18 @@ export function repairRoutes(
     asyncHandler(async (req, res) => {
       const parsed = updateRepairSchema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid repair update', details: parsed.error.issues });
+        res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid repair update', details: parsed.error.issues });
         return;
       }
 
-      const repair = await repository.setRepairStatus(req.params.id ?? '', parsed.data.status);
+      let repair;
+      try {
+        repair = await repository.updateRepair(req.params.id ?? '', parsed.data);
+      } catch (error) {
+        if (!(error instanceof RepairUpdateError)) throw error;
+        res.status(400).json({ error: error.message });
+        return;
+      }
       if (!repair) {
         res.status(404).json({ error: 'Repair not found' });
         return;

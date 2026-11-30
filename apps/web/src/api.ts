@@ -8,7 +8,7 @@ import type {
   Location,
   RecommendResponse,
   Repair,
-  RepairStatus,
+  UpdateRepairInput,
 } from '@garage/shared';
 
 /** An HTTP error response from the API; `status` distinguishes auth failures from outages. */
@@ -134,8 +134,8 @@ export const deleteCategory = (id: string): Promise<void> =>
 
 export const fetchRepairs = (): Promise<Repair[]> => request('/api/repairs');
 
-export const updateRepairStatus = (id: string, status: RepairStatus): Promise<Repair> =>
+export const updateRepair = (id: string, update: UpdateRepairInput): Promise<Repair> =>
   request<Repair>(`/api/repairs/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(update),
   }).then(announceRepairsChanged);

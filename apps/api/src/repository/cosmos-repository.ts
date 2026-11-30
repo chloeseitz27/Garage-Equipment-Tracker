@@ -15,15 +15,16 @@ import {
   LOCATION_WRITE_BATCH_LIMIT,
   itemSchema,
   repairSchema,
+  applyRepairUpdate,
   type Category,
   type CreateItemInput,
   type Item,
   type Location,
   type Repair,
-  type RepairStatus,
+  type UpdateRepairInput,
 } from '@garage/shared';
 
-import type { CatalogRepository } from './catalog-repository.js';
+import { RepairUpdateError, type CatalogRepository } from './catalog-repository.js';
 
 /**
  * Azure Cosmos DB implementation of the catalog repository — the successor the
@@ -264,23 +265,28 @@ export class CosmosCatalogRepository implements CatalogRepository {
       ...input,
       id: `rep-${randomBytes(6).toString('hex')}`,
       status: 'open' as const,
+      assignee: '',
       createdAt: now,
       updatedAt: now,
     });
   }
 
-  async setRepairStatus(id: string, status: RepairStatus): Promise<Repair | null> {
+  async updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {
+    let resource: StoredDoc | undefined;
     try {
-      const { resource } = await this.container.item(id, 'repair').read<StoredDoc>();
-      if (!resource) return null;
-
-      const repair = { ...repairSchema.parse(toDomain<unknown>(resource)), status, updatedAt: new Date().toISOString() };
-      await this.upsert('repair', repair);
-      return repair;
+      ({ resource } = await this.container.item(id, 'repair').read<StoredDoc>());
     } catch (error) {
       if ((error as { code?: number }).code === 404) return null;
       throw error;
     }
+    if (!resource) return null;
+
+    const current = repairSchema.parse(toDomain<unknown>(resource));
+    const result = applyRepairUpdate(current, update);
+    if ('error' in result) throw new RepairUpdateError(result.error);
+    const repair = { ...current, ...result, updatedAt: new Date().toISOString() };
+    await this.upsert('repair', repair);
+    return repair;
   }
 
   /** Reads just the ids in a partition — enough to keep generated ids unique. */

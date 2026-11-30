@@ -38,7 +38,7 @@ const catalog = {
   categories: [{ id: 'wood', name: 'Woodworking' }],
 };
 const repair = (id: string, extra: Partial<Repair> = {}): Repair => ({
-  id, itemId: 'saw', problem: 'broken', description: 'Blade wobbles', hazard: false, status: 'open',
+  id, itemId: 'saw', problem: 'broken', description: 'Blade wobbles', hazard: false, status: 'open', assignee: '',
   createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', ...extra,
 });
 
@@ -50,6 +50,7 @@ let respond: (url: unknown, options?: RequestInit) => Promise<Response>;
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
+  window.localStorage.clear();
   requests = [];
   respond = async () => Response.json({ id: 'rep-1' }, { status: 201 });
   globalThis.fetch = async (url, options) => {
@@ -85,6 +86,27 @@ const type = async (field: HTMLTextAreaElement, value: string): Promise<void> =>
 const renderDetail = async (item: Item): Promise<void> => {
   const record = buildRecords({ ...catalog, items: [item] })[0]!;
   await act(() => root.render(createElement(ItemDetail, { record, locations: catalog.locations, onClose: () => {} })));
+};
+const typeName = async (field: HTMLInputElement, value: string): Promise<void> => {
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!;
+  await act(() => {
+    setter.call(field, value);
+    field.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+};
+const setStatus = async (select: HTMLSelectElement, status: Repair['status']): Promise<void> => {
+  await act(async () => {
+    select.value = status;
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+};
+const renderQueue = async (): Promise<void> => {
+  router = createMemoryRouter([{
+    path: '*',
+    element: createElement(RepairQueue, { items: catalog.items, locations: catalog.locations, onEditItem: () => {} }),
+  }]);
+  const active = router;
+  await act(async () => { root.render(createElement(RouterProvider, { router: active })); });
 };
 
 const choose = async (label: string): Promise<void> => {
@@ -183,8 +205,8 @@ test('the repair queue hides fixed repairs by default, highlights hazards, and u
       repair('rep-new', { hazard: true, description: 'Guard cracked' }),
       repair('rep-done', { status: 'fixed', description: 'Already fixed' }),
     ]);
-    const body = JSON.parse(String(options?.body)) as { status: Repair['status'] };
-    return Response.json(repair('rep-new', { hazard: true, description: 'Guard cracked', status: body.status }));
+    const body = JSON.parse(String(options?.body)) as { status: Repair['status']; assignee: string };
+    return Response.json(repair('rep-new', { hazard: true, description: 'Guard cracked', ...body }));
   };
   const edited: string[] = [];
   router = createMemoryRouter([{
@@ -203,6 +225,7 @@ test('the repair queue hides fixed repairs by default, highlights hazards, and u
   assert.doesNotMatch(host.textContent ?? '', /Already fixed/);
 
   const select = rows[0]!.querySelector('select')!;
+  await typeName(rows[0]!.querySelector<HTMLInputElement>('.repair-assignee')!, 'Sam');
   await act(async () => {
     select.value = 'in-progress';
     select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
@@ -210,7 +233,7 @@ test('the repair queue hides fixed repairs by default, highlights hazards, and u
   const patch = requests.at(-1);
   assert.equal(patch?.url, '/api/repairs/rep-new');
   assert.equal(patch?.options?.method, 'PATCH');
-  assert.deepEqual(JSON.parse(String(patch?.options?.body)), { status: 'in-progress' });
+  assert.deepEqual(JSON.parse(String(patch?.options?.body)), { status: 'in-progress', assignee: 'Sam' });
   assert.equal(host.querySelector<HTMLSelectElement>('.repair-list select')?.value, 'in-progress');
 
   await click(button('Edit item'));
@@ -291,4 +314,48 @@ test('the header bell counts unfixed repairs, links to the queue, and updates af
   await act(async () => { window.dispatchEvent(new dom.window.Event('focus')); });
   assert.equal(bell.getAttribute('aria-label'), 'Repair queue: none active');
   assert.equal(bell.querySelector('.repair-bell-count'), null);
+});
+test('In progress needs a name, which is remembered on this device and can be changed later', async () => {
+  let saved = [repair('rep-1'), repair('rep-2', { itemId: 'glue', problem: 'low', description: '' })];
+  respond = async (url, options) => {
+    if (url === '/api/repairs') return Response.json(saved);
+    const id = String(url).split('/').at(-1);
+    const update = JSON.parse(String(options?.body)) as Partial<Repair>;
+    saved = saved.map((entry) => (entry.id === id ? { ...entry, ...update, ...(update.status === 'open' ? { assignee: '' } : {}) } : entry));
+    return Response.json(saved.find((entry) => entry.id === id));
+  };
+  await renderQueue();
+  const field = (index: number): HTMLInputElement => host.querySelectorAll<HTMLInputElement>('.repair-assignee')[index]!;
+  const select = (index: number): HTMLSelectElement => host.querySelectorAll<HTMLSelectElement>('.repair-list select')[index]!;
+  assert.equal(field(0).value, '');
+  assert.equal(field(0).placeholder, "Who's on it?");
+
+  await setStatus(select(0), 'in-progress');
+  assert.equal(requests.length, 1, 'No update is sent without a name');
+  assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Enter who's on it/);
+  assert.equal(field(0).getAttribute('aria-invalid'), 'true');
+  assert.equal(select(0).value, 'open');
+
+  await typeName(field(0), '  Sam ');
+  assert.equal(field(0).hasAttribute('aria-invalid'), false);
+  await setStatus(select(0), 'in-progress');
+  assert.deepEqual(JSON.parse(String(requests.at(-1)?.options?.body)), { status: 'in-progress', assignee: 'Sam' });
+  assert.equal(select(0).value, 'in-progress');
+  assert.equal(window.localStorage.getItem('garage-inventory:repair-name'), 'Sam');
+  assert.equal(field(1).value, 'Sam', 'Other open repairs are pre-filled with the remembered name');
+
+  await typeName(field(0), '');
+  await act(async () => { field(0).dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true })); });
+  assert.equal(requests.length, 2, 'Clearing the name of an in-progress repair is not sent');
+  assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Enter who's on it/);
+
+  await typeName(field(0), 'Alex');
+  await act(async () => { field(0).dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  assert.deepEqual(JSON.parse(String(requests.at(-1)?.options?.body)), { assignee: 'Alex' });
+  assert.equal(field(0).value, 'Alex');
+
+  await setStatus(select(0), 'open');
+  assert.deepEqual(JSON.parse(String(requests.at(-1)?.options?.body)), { status: 'open' });
+  assert.equal(field(0).value, 'Alex', 'A reopened repair shows the remembered name as a draft');
+  assert.equal(saved[0]?.assignee, '');
 });

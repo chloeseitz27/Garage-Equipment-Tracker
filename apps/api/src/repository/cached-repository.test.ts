@@ -45,7 +45,7 @@ function setup() {
     deleteCategory: () => write('deleteCategory', undefined),
     getRepairs: async () => [repair],
     addRepair: async () => repair,
-    setRepairStatus: async (_id, status) => ({ ...repair, status }),
+    updateRepair: async (_id, update) => ({ ...repair, ...update }),
   };
   return { repository, state };
 }
@@ -207,7 +207,7 @@ test('repair reads and writes bypass caching and preserve their return values an
   const report = { itemId: 'camera', problem: 'missing' as const, description: '', hazard: false };
   const repair = await cache.addRepair(report);
   assert.deepEqual(await cache.getRepairs(), [repair]);
-  assert.deepEqual(await cache.setRepairStatus(repair.id, 'fixed'), { ...repair, status: 'fixed' });
+  assert.deepEqual(await cache.updateRepair(repair.id, { status: 'fixed' }), { ...repair, status: 'fixed' });
   repository.getRepairs = async () => [];
   assert.deepEqual(await cache.getRepairs(), []);
   repository.addRepair = async () => { throw new Error('Repair write failed'); };

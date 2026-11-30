@@ -6,7 +6,7 @@ import {
   type Item,
   type Location,
   type Repair,
-  type RepairStatus,
+  type UpdateRepairInput,
 } from '@garage/shared';
 import type { CatalogRepository } from './catalog-repository.js';
 
@@ -133,8 +133,8 @@ export class CachedCatalogRepository implements CatalogRepository {
     return this.repository.addRepair(repair);
   }
 
-  setRepairStatus(id: string, status: RepairStatus): Promise<Repair | null> {
-    return this.repository.setRepairStatus(id, status);
+  updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {
+    return this.repository.updateRepair(id, update);
   }
 
   invalidate(): void {

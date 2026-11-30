@@ -146,7 +146,7 @@ test('reports are rate limited because each one notifies volunteers', async () =
   assert.equal((await repository.getRepairs()).length, 10);
 });
 
-test('only staff can list repairs and change their status, which persists', async () => {
+test('only staff can list repairs, and In progress needs a name that Fixed keeps and Open clears', async () => {
   const first = await (await report({ itemId: 'itm-saw', problem: 'broken', description: 'First' })).json() as { id: string };
   await new Promise((resolve) => setTimeout(resolve, 5));
   await report({ itemId: 'itm-saw', problem: 'broken', description: 'Second' });
@@ -160,18 +160,37 @@ test('only staff can list repairs and change their status, which persists', asyn
   const list = await (await staff('/api/repairs')).json() as Repair[];
   assert.deepEqual(list.map((repair) => repair.description), ['Second', 'First']);
 
-  const updated = await staff(`/api/repairs/${first.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'in-progress' }) });
+  const patch = (id: string, body: unknown) => staff(`/api/repairs/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  const unnamed = await patch(first.id, { status: 'in-progress' });
+  assert.equal(unnamed.status, 400);
+  assert.match((await unnamed.json() as { error: string }).error, /who's on it/);
+  assert.equal((await patch(first.id, { status: 'in-progress', assignee: '   ' })).status, 400);
+
+  const updated = await patch(first.id, { status: 'in-progress', assignee: '  Sam  ' });
   assert.equal(updated.status, 200);
   const repair = await updated.json() as Repair;
   assert.equal(repair.status, 'in-progress');
+  assert.equal(repair.assignee, 'Sam');
   assert.ok(repair.updatedAt > repair.createdAt);
 
-  assert.equal((await staff(`/api/repairs/${first.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'done' }) })).status, 400);
+  assert.equal((await patch(first.id, { assignee: '' })).status, 400, 'In progress keeps needing a name');
+  assert.equal((await (await patch(first.id, { assignee: 'Alex' })).json() as Repair).assignee, 'Alex');
+  assert.deepEqual(
+    await (await patch(first.id, { status: 'fixed' })).json().then((fixed: Repair) => [fixed.status, fixed.assignee]),
+    ['fixed', 'Alex'],
+  );
+  assert.equal((await patch(first.id, { status: 'done' })).status, 400);
+  assert.equal((await patch(first.id, {})).status, 400);
+  assert.equal((await patch(first.id, { assignee: 'x'.repeat(81) })).status, 400);
   assert.equal((await staff('/api/repairs/rep-missing', { method: 'PATCH', body: JSON.stringify({ status: 'fixed' }) })).status, 404);
 
   const reloaded = new JsonCatalogRepository(directory);
   await reloaded.load();
-  assert.equal((await reloaded.getRepairs()).find((candidate) => candidate.id === first.id)?.status, 'in-progress');
+  const saved = (await reloaded.getRepairs()).find((candidate) => candidate.id === first.id);
+  assert.deepEqual([saved?.status, saved?.assignee], ['fixed', 'Alex']);
+
+  const reopened = await (await patch(first.id, { status: 'open', assignee: 'Ignored' })).json() as Repair;
+  assert.deepEqual([reopened.status, reopened.assignee], ['open', ''], 'Moving back to Open clears the name');
 });
 
 test('notification text keeps the subject to one line and omits hazard and link lines when absent', () => {
