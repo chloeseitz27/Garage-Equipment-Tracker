@@ -49,3 +49,15 @@ test('restriction is inherited even if a child explicitly sets staffOnly false',
   assert.equal(isStaffOnlyLocation(catalog.locations, 'shop'), false);
   assert.equal(isStaffOnlyLocation(catalog.locations, 'missing'), false);
 });
+
+test('maintenance schedules are staff-only and never reach a visitor catalog', () => {
+  const task = { id: 'blade', name: 'Replace blade', every: 3, unit: 'months' as const, instructions: 'Use the 80T blade', dueDate: '2026-12-01' };
+  const staff = catalogSchema.parse({
+    ...catalog,
+    items: catalog.items.map((item) => (item.id === 'item-bench' || item.id === 'item-closet' ? { ...item, maintenance: [task] } : item)),
+  });
+  const visible = publicCatalog(staff);
+  assert.equal(visible.items.length, staff.items.length);
+  assert.doesNotMatch(JSON.stringify(visible), /maintenance|Replace blade|80T/);
+  assert.deepEqual(staff.items.find((item) => item.id === 'item-bench'), { ...catalog.items.find((item) => item.id === 'item-bench'), maintenance: [task] });
+});

@@ -46,6 +46,7 @@ function setup() {
     getRepairs: async () => [repair],
     addRepair: async () => repair,
     updateRepair: async (_id, update) => ({ ...repair, ...update }),
+    setRepairNotifiedAt: async () => {},
   };
   return { repository, state };
 }

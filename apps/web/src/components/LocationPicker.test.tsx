@@ -1490,7 +1490,7 @@ test('catalog sections share one navigation bar without a separate Bulk entry ta
   const navigation = host.querySelector('nav[aria-label="Catalog sections"]');
   assert.ok(navigation);
   assert.deepEqual([...navigation.querySelectorAll('a')].map((node) => node.textContent?.trim()),
-    ['Items', 'Locations', 'Categories', 'Repairs', 'Recycle bin']);
+    ['Items', 'Locations', 'Categories', 'Repairs', 'Maintenance', 'Recycle bin']);
   assert.equal(navigation.querySelector('[aria-current="page"]')?.textContent?.trim(), 'Items');
   await click(link('Locations'));
   assert.equal(navigation.querySelector('[aria-current="page"]')?.textContent?.trim(), 'Locations');

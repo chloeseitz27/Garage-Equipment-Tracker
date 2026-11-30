@@ -127,3 +127,21 @@ test('the notifier is chosen from configuration and webhook URLs are validated',
   assert.throws(() => createRepairNotifier({ provider: 'webhook', webhookUrl: 'http://example.com/hook' }), /must use HTTPS/);
   assert.throws(() => createRepairNotifier({ provider: 'email', webhookUrl: '' }), /must be webhook, log, or none/);
 });
+
+test('maintenance cards show the task, due date, who is on it, and instructions as plain text', async () => {
+  await new WebhookRepairNotifier(url).send(notification({
+    problem: 'maintenance', headline: 'Maintenance overdue', hazard: false, description: 'Oil the ways',
+    maintenance: { task: 'Oil the ways', dueDate: '2026-12-01', instructions: 'Use **way oil**', assignee: 'Sam', reminder: true },
+  }));
+  const card = cardFrom(received[0]?.body);
+  assert.equal(card.body[0]?.text, 'Maintenance overdue');
+  assert.deepEqual(card.body[2]?.facts, [
+    { title: 'Location', value: 'Common Makerspace → Workbench B' },
+    { title: 'Due', value: '2026-12-01' },
+    { title: "Who's on it", value: 'Sam' },
+    { title: 'Queue ID', value: 'rep-1' },
+  ]);
+  const runs = card.body.filter((block) => block.type === 'RichTextBlock').map((block) => block.inlines?.[0]?.text);
+  assert.deepEqual(runs, ['Band Saw', 'Oil the ways', 'Use **way oil**']);
+  assert.equal(card.body.some((block) => /^Reported/.test(block.inlines?.[0]?.text ?? '')), false);
+});

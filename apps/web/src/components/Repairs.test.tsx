@@ -38,7 +38,7 @@ const catalog = {
   categories: [{ id: 'wood', name: 'Woodworking' }],
 };
 const repair = (id: string, extra: Partial<Repair> = {}): Repair => ({
-  id, itemId: 'saw', problem: 'broken', description: 'Blade wobbles', hazard: false, status: 'open', assignee: '',
+  id, itemId: 'saw', problem: 'broken', description: 'Blade wobbles', hazard: false, status: 'open', assignee: '', note: '',
   createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', ...extra,
 });
 

@@ -3,6 +3,10 @@ import type { Category, CreateItemInput, Item, Location, Repair, UpdateRepairInp
 /** A repair update that breaks a rule, such as In progress without a name. */
 export class RepairUpdateError extends Error {}
 
+/** What callers supply for a new queue entry; the repository owns id, status, and timestamps. */
+export type NewRepair = Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>
+  & Partial<Pick<Repair, 'maintenanceTaskId' | 'dueDate'>>;
+
 /**
  * Everything above this interface — routes, search, the assistant's grounding
  * layer — goes through it. Storage access stays behind the interface.
@@ -32,10 +36,12 @@ export interface CatalogRepository {
   deleteCategory(id: string): Promise<void>;
 
   getRepairs(): Promise<Repair[]>;
-  addRepair(repair: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair>;
+  addRepair(repair: NewRepair): Promise<Repair>;
   /**
    * Applies `applyRepairUpdate` to the stored repair. Returns null when it doesn't
    * exist and throws RepairUpdateError when the update isn't allowed.
    */
   updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null>;
+  /** Records when volunteers were last posted about an entry (maintenance reminders). */
+  setRepairNotifiedAt(id: string, notifiedAt: string): Promise<void>;
 }

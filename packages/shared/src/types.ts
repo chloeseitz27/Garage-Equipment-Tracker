@@ -12,6 +12,7 @@ import type {
   itemSchema,
   locationKindSchema,
   locationSchema,
+  maintenanceTaskSchema,
   repairSchema,
   repairStatusSchema,
   repairProblemSchema,
@@ -33,6 +34,8 @@ export type Category = z.infer<typeof categorySchema>;
 export type Repair = z.infer<typeof repairSchema>;
 export type RepairStatus = z.infer<typeof repairStatusSchema>;
 export type RepairProblem = z.infer<typeof repairProblemSchema>;
+export type MaintenanceTask = z.infer<typeof maintenanceTaskSchema>;
+export type MaintenanceUnit = MaintenanceTask['unit'];
 
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type CreateLocationInput = z.infer<typeof createLocationSchema>;

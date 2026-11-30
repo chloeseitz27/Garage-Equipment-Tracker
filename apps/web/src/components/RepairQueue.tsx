@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  formatLocationPath, getLocationPath, MAX_REPAIR_ASSIGNEE_LENGTH, REPAIR_ASSIGNEE_REQUIRED, REPAIR_STATUSES,
+  formatLocationPath, getLocationPath, MAINTENANCE_ASSIGNEE_REQUIRED, MAX_REPAIR_ASSIGNEE_LENGTH, MAX_REPAIR_NOTE_LENGTH,
+  REPAIR_ASSIGNEE_REQUIRED, REPAIR_STATUSES,
   type Item, type Location, type Repair, type RepairStatus, type UpdateRepairInput,
 } from '@garage/shared';
 
@@ -29,6 +30,12 @@ const STATUS_LABELS: Record<RepairStatus, string> = {
   fixed: 'Fixed',
 };
 
+export const statusLabel = (repair: Pick<Repair, 'problem'>, status: RepairStatus): string =>
+  repair.problem === 'maintenance' && status === 'fixed' ? 'Done' : STATUS_LABELS[status];
+
+/** A YYYY-MM-DD calendar date, shown in the viewer's locale. */
+export const formatDay = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString();
+
 const ITEM_STATE_LABELS: Record<string, string> = {
   available: 'Available',
   'in-use': 'In use',
@@ -44,11 +51,11 @@ const itemState = (item: Item): string => {
 };
 
 /**
- * Problem reports from the kiosk: broken items, items people can't find, and
- * consumables running low. Volunteers are notified when a report arrives;
- * staff move it from open to fixed here, naming who's on it once it's in
- * progress. Reports never change the item, so correcting it is a separate,
- * deliberate edit.
+ * Problem reports from the kiosk (broken items, items people can't find, and
+ * consumables running low) and maintenance that has come due. Volunteers are
+ * notified when an entry arrives; staff move it from open to fixed or done
+ * here, naming who's on it once it's in progress. Entries never change the
+ * item, so correcting it is a separate, deliberate edit.
  */
 export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Element {
   const [repairs, setRepairs] = useState<Repair[] | null>(null);
@@ -57,6 +64,7 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [noteDrafts, setNoteDrafts] = useState<Readonly<Record<string, string>>>({});
   const [needsName, setNeedsName] = useState<string | null>(null);
   const [rememberedName, setRememberedName] = useState(readRememberedName);
   const nameFields = useRef(new Map<string, HTMLInputElement>());
@@ -73,12 +81,17 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
 
   const nameFor = (repair: Repair): string =>
     drafts[repair.id] ?? (repair.status === 'open' ? rememberedName : repair.assignee);
+  const noteFor = (repair: Repair): string => noteDrafts[repair.id] ?? repair.note;
   const setDraft = (id: string, value: string | undefined): void => setDrafts((current) => {
     const { [id]: _previous, ...rest } = current;
     return value === undefined ? rest : { ...rest, [id]: value };
   });
-  const requireName = (repair: Repair): void => {
-    setError(REPAIR_ASSIGNEE_REQUIRED);
+  const setNoteDraft = (id: string, value: string | undefined): void => setNoteDrafts((current) => {
+    const { [id]: _previous, ...rest } = current;
+    return value === undefined ? rest : { ...rest, [id]: value };
+  });
+  const requireName = (repair: Repair, message = REPAIR_ASSIGNEE_REQUIRED): void => {
+    setError(message);
     setNeedsName(repair.id);
     nameFields.current.get(repair.id)?.focus();
   };
@@ -91,6 +104,7 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
       const updated = await updateRepair(repair.id, update);
       setRepairs((current) => current?.map((candidate) => (candidate.id === updated.id ? updated : candidate)) ?? null);
       setDraft(repair.id, undefined);
+      setNoteDraft(repair.id, undefined);
       if (updated.assignee) {
         rememberName(updated.assignee);
         setRememberedName(updated.assignee);
@@ -112,7 +126,27 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
       requireName(repair);
       return;
     }
-    void save(repair, status === 'open' || !name ? { status } : { status, assignee: name });
+    if (status === 'fixed' && repair.problem === 'maintenance' && !name) {
+      requireName(repair, MAINTENANCE_ASSIGNEE_REQUIRED);
+      return;
+    }
+    if (status === 'open' || !name) {
+      void save(repair, { status });
+      return;
+    }
+    const note = noteFor(repair).trim();
+    void save(repair, status === 'fixed' && note !== repair.note ? { status, assignee: name, note } : { status, assignee: name });
+  };
+
+  /** Saves a changed note on a completed entry; until then it's sent with Done. */
+  const commitNote = (repair: Repair): void => {
+    if (repair.status !== 'fixed' || noteDrafts[repair.id] === undefined) return;
+    const note = noteFor(repair).trim();
+    if (note === repair.note) {
+      setNoteDraft(repair.id, undefined);
+      return;
+    }
+    void save(repair, { note });
   };
 
   /** Saves a changed name once a repair has someone on it; open repairs keep it as a draft. */
@@ -123,8 +157,8 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
       setDraft(repair.id, undefined);
       return;
     }
-    if (!name && repair.status === 'in-progress') {
-      requireName(repair);
+    if (!name && (repair.status === 'in-progress' || repair.problem === 'maintenance')) {
+      requireName(repair, repair.status === 'fixed' ? MAINTENANCE_ASSIGNEE_REQUIRED : REPAIR_ASSIGNEE_REQUIRED);
       return;
     }
     void save(repair, { assignee: name });
@@ -151,7 +185,7 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
             });
           }}
         />
-        Show fixed
+        Show fixed and done
       </label>
 
       {error ? <p className="error" role="alert">{error}</p> : null}
@@ -163,6 +197,10 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
           {visible.map((repair) => {
             const item = itemsById.get(repair.itemId);
             const busy = pending.has(repair.id);
+            const maintenance = repair.problem === 'maintenance';
+            const task = maintenance && item?.kind === 'equipment'
+              ? item.maintenance?.find((candidate) => candidate.id === repair.maintenanceTaskId)
+              : undefined;
             return (
               <li key={repair.id} className={repair.status === 'fixed' ? 'resolved' : ''}>
                 <div className="repair-summary">
@@ -172,11 +210,15 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
                     {repair.hazard ? <span className="kind kind-safety">Safety hazard</span> : null}
                   </span>
                   <span className="muted small">
-                    Reported {new Date(repair.createdAt).toLocaleString()}
+                    {maintenance && repair.dueDate
+                      ? `Due ${formatDay(repair.dueDate)}`
+                      : `Reported ${new Date(repair.createdAt).toLocaleString()}`}
                     {item ? ` · ${formatLocationPath(getLocationPath(locations, item.locationId))}` : ''}
                     {item ? ` · Item: ${itemState(item)}` : ''}
                   </span>
                   {repair.description ? <p className="repair-description">{repair.description}</p> : null}
+                  {task?.instructions ? <p className="muted small repair-instructions">{task.instructions}</p> : null}
+                  {!maintenance && repair.note ? <p className="muted small">Note: {repair.note}</p> : null}
                 </div>
                 <span className="tree-actions">
                   <label className="visually-hidden" htmlFor={`repair-name-${repair.id}`}>Who&apos;s on it</label>
@@ -196,6 +238,22 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
                     onBlur={() => commitName(repair)}
                     onKeyDown={(event) => { if (event.key === 'Enter') commitName(repair); }}
                   />
+                  {maintenance ? (
+                    <>
+                      <label className="visually-hidden" htmlFor={`repair-note-${repair.id}`}>Note</label>
+                      <input
+                        id={`repair-note-${repair.id}`}
+                        className="repair-note"
+                        placeholder="Note (optional)"
+                        maxLength={MAX_REPAIR_NOTE_LENGTH}
+                        value={noteFor(repair)}
+                        disabled={busy}
+                        onChange={(event) => setNoteDraft(repair.id, event.target.value)}
+                        onBlur={() => commitNote(repair)}
+                        onKeyDown={(event) => { if (event.key === 'Enter') commitNote(repair); }}
+                      />
+                    </>
+                  ) : null}
                   <label className="visually-hidden" htmlFor={`repair-status-${repair.id}`}>Status</label>
                   <select
                     id={`repair-status-${repair.id}`}
@@ -203,7 +261,7 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
                     disabled={busy}
                     onChange={(event) => changeStatus(repair, event.target.value as RepairStatus)}
                   >
-                    {REPAIR_STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
+                    {REPAIR_STATUSES.map((status) => <option key={status} value={status}>{statusLabel(repair, status)}</option>)}
                   </select>
                   {item ? (
                     <button type="button" onClick={() => onEditItem(item)}>

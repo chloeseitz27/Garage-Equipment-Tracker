@@ -6,6 +6,7 @@ import { ItemEditor } from './ItemEditor.js';
 import { ItemsManager } from './ItemsManager.js';
 import { LocationManager } from './LocationManager.js';
 import { RepairQueue } from './RepairQueue.js';
+import { MaintenanceOverview } from './MaintenanceOverview.js';
 
 interface Props {
   catalog: CatalogResponse;
@@ -17,6 +18,7 @@ const SECTIONS = [
   ['locations', 'Locations'],
   ['categories', 'Categories'],
   ['repairs', 'Repairs'],
+  ['maintenance', 'Maintenance'],
   ['recycle-bin', 'Recycle bin'],
 ] as const;
 
@@ -83,6 +85,11 @@ export function StaffPanel({ catalog, onChanged }: Props): JSX.Element {
         <Route path="flags" element={<Navigate to="/manage/repairs" replace />} />
         <Route path="repairs" element={
           <RepairQueue items={catalog.items} locations={catalog.locations} onEditItem={(item) => {
+            void navigate(`/manage/items/${encodeURIComponent(item.id)}/edit`);
+          }} />
+        } />
+        <Route path="maintenance" element={
+          <MaintenanceOverview items={catalog.items} locations={catalog.locations} onEditItem={(item) => {
             void navigate(`/manage/items/${encodeURIComponent(item.id)}/edit`);
           }} />
         } />

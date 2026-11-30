@@ -8,7 +8,7 @@ import {
   type Repair,
   type UpdateRepairInput,
 } from '@garage/shared';
-import type { CatalogRepository } from './catalog-repository.js';
+import type { CatalogRepository, NewRepair } from './catalog-repository.js';
 
 export const DEFAULT_CATALOG_CACHE_TTL_MS = 60 * 60_000;
 
@@ -129,12 +129,16 @@ export class CachedCatalogRepository implements CatalogRepository {
     return this.repository.getRepairs();
   }
 
-  addRepair(repair: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair> {
+  addRepair(repair: NewRepair): Promise<Repair> {
     return this.repository.addRepair(repair);
   }
 
   updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {
     return this.repository.updateRepair(id, update);
+  }
+
+  setRepairNotifiedAt(id: string, notifiedAt: string): Promise<void> {
+    return this.repository.setRepairNotifiedAt(id, notifiedAt);
   }
 
   invalidate(): void {

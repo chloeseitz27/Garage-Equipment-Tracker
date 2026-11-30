@@ -1,14 +1,14 @@
-import { formatLocationPath, type Item, type Location, type Repair, type RepairProblem } from '@garage/shared';
+import { formatLocationPath, type Item, type Location, type MaintenanceTask, type Repair, type RepairProblem } from '@garage/shared';
 import { config } from './config.js';
 
-/** Everything a volunteer needs about a new repair report, independent of delivery channel. */
+/** Everything a volunteer needs about a new repair report or due maintenance, independent of delivery channel. */
 export interface RepairNotification {
   subject: string;
   /** Plain-text rendering, for logs and any future email channel. */
   text: string;
   repairId: string;
   problem: RepairProblem;
-  /** Message headline, e.g. "Repair needed" or "Can't find it". */
+  /** Message headline, e.g. "Repair needed" or "Maintenance due". */
   headline: string;
   itemName: string;
   location: string;
@@ -16,6 +16,15 @@ export interface RepairNotification {
   description: string;
   reportedAt: string;
   queueUrl?: string;
+  /** Maintenance only. */
+  maintenance?: {
+    task: string;
+    dueDate: string;
+    instructions: string;
+    /** Who's on it, for overdue reminders about an entry someone already took. */
+    assignee: string;
+    reminder: boolean;
+  };
 }
 
 /** Delivers repair notifications to volunteers. */
@@ -30,6 +39,7 @@ const HEADLINES: Record<RepairProblem, string> = {
   broken: 'Repair needed',
   missing: "Can't find it",
   low: 'Running low',
+  maintenance: 'Maintenance due',
 };
 
 export function composeRepairNotification(input: {
@@ -37,16 +47,36 @@ export function composeRepairNotification(input: {
   item: Item;
   locationPath: Location[];
   appUrl?: string;
+  /** The maintenance task for a maintenance entry, if it still exists on the item. */
+  task?: MaintenanceTask;
+  /** A weekly re-post about maintenance that's still not done. */
+  reminder?: boolean;
 }): RepairNotification {
-  const { repair, item, locationPath, appUrl } = input;
+  const { repair, item, locationPath, appUrl, task, reminder = false } = input;
   const itemName = singleLine(item.name);
-  const headline = HEADLINES[repair.problem];
+  const isMaintenance = repair.problem === 'maintenance';
+  const headline = isMaintenance && reminder ? 'Maintenance overdue' : HEADLINES[repair.problem];
   const location = formatLocationPath(locationPath) || 'Unknown';
   const queueUrl = appUrl ? `${appUrl.replace(/\/$/, '')}/manage/repairs` : undefined;
   const lines = [`${headline}: ${itemName}`, '', `Location: ${location}`];
   if (repair.hazard) lines.push('SAFETY HAZARD: the reporter marked this as a safety hazard.');
-  if (repair.description) lines.push('', 'Details:', repair.description);
-  lines.push('', `Reported: ${repair.createdAt}`, `Report ID: ${repair.id}`);
+  let maintenance: RepairNotification['maintenance'];
+  if (isMaintenance) {
+    maintenance = {
+      task: singleLine(repair.description),
+      dueDate: repair.dueDate ?? '',
+      instructions: task?.instructions ?? '',
+      assignee: repair.assignee,
+      reminder,
+    };
+    lines.push(`Task: ${maintenance.task}`, `Due: ${maintenance.dueDate}`);
+    if (maintenance.assignee) lines.push(`Who's on it: ${maintenance.assignee}`);
+    if (maintenance.instructions) lines.push('', 'Instructions:', maintenance.instructions);
+    lines.push('', `Queue ID: ${repair.id}`);
+  } else {
+    if (repair.description) lines.push('', 'Details:', repair.description);
+    lines.push('', `Reported: ${repair.createdAt}`, `Report ID: ${repair.id}`);
+  }
   if (queueUrl) lines.push(`Repair queue: ${queueUrl}`);
   return {
     subject: `${repair.hazard ? '[SAFETY HAZARD] ' : ''}${headline}: ${itemName}`,
@@ -60,6 +90,7 @@ export function composeRepairNotification(input: {
     description: repair.description,
     reportedAt: repair.createdAt,
     ...(queueUrl ? { queueUrl } : {}),
+    ...(maintenance ? { maintenance } : {}),
   };
 }
 
@@ -94,19 +125,33 @@ export function repairCardMessage(notification: RepairNotification): object {
           },
           {
             type: 'FactSet',
-            facts: [
+            facts: notification.maintenance ? [
+              { title: 'Location', value: notification.location },
+              { title: 'Due', value: notification.maintenance.dueDate },
+              ...(notification.maintenance.assignee ? [{ title: "Who's on it", value: notification.maintenance.assignee }] : []),
+              { title: 'Queue ID', value: notification.repairId },
+            ] : [
               { title: 'Location', value: notification.location },
               { title: 'Report ID', value: notification.repairId },
             ],
           },
-          ...(notification.description ? [
-            { type: 'TextBlock', text: 'Details', weight: 'Bolder', spacing: 'Medium' },
-            { type: 'RichTextBlock', inlines: [{ type: 'TextRun', text: notification.description }] },
-          ] : []),
-          {
-            type: 'RichTextBlock',
-            inlines: [{ type: 'TextRun', text: `Reported ${notification.reportedAt}`, isSubtle: true, size: 'Small' }],
-          },
+          ...(notification.maintenance ? [
+            { type: 'TextBlock', text: 'Task', weight: 'Bolder', spacing: 'Medium' },
+            { type: 'RichTextBlock', inlines: [{ type: 'TextRun', text: notification.maintenance.task }] },
+            ...(notification.maintenance.instructions ? [
+              { type: 'TextBlock', text: 'Instructions', weight: 'Bolder', spacing: 'Medium' },
+              { type: 'RichTextBlock', inlines: [{ type: 'TextRun', text: notification.maintenance.instructions }] },
+            ] : []),
+          ] : [
+            ...(notification.description ? [
+              { type: 'TextBlock', text: 'Details', weight: 'Bolder', spacing: 'Medium' },
+              { type: 'RichTextBlock', inlines: [{ type: 'TextRun', text: notification.description }] },
+            ] : []),
+            {
+              type: 'RichTextBlock',
+              inlines: [{ type: 'TextRun', text: `Reported ${notification.reportedAt}`, isSubtle: true, size: 'Small' }],
+            },
+          ]),
         ],
         ...(notification.queueUrl
           ? { actions: [{ type: 'Action.OpenUrl', title: 'Open repair queue', url: notification.queueUrl }] }

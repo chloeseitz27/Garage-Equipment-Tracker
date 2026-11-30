@@ -11,8 +11,8 @@ one question quickly: *"Do we have X, and where exactly is it?"*
 
 ## Status
 
-The app has search, room-map browsing, item detail, anonymous problem reports, the
-Project Assistant, and staff editing. The initial location catalog now reflects
+The app has search, room-map browsing, item detail, anonymous problem reports,
+scheduled equipment maintenance, the Project Assistant, and staff editing. The initial location catalog now reflects
 the supplied Common and Advanced Makerspace plans; items start empty for real
 inventory entry.
 
@@ -253,7 +253,8 @@ Its sections share one navigation bar with slim separators:
 | Items | Filter, create, and edit items; expand Bulk entry to add a whole shelf at once |
 | Locations | View room maps, select SVG shapes, and manage the location tree |
 | Categories | Rename, add, and delete the flat category list |
-| Repairs | Work every problem report (broken, can't find it, running low) from open to in progress to fixed |
+| Repairs | Work every problem report (broken, can't find it, running low) and due maintenance from open to in progress to fixed or done |
+| Maintenance | Every equipment maintenance schedule, soonest due first, with who did each task and their notes |
 | Recycle bin | Retired items, restorable — nothing is ever destroyed |
 
 In **Locations**, each branch of the tree below the map starts collapsed.
@@ -456,7 +457,8 @@ Navigation uses real URLs and browser history:
 | `/manage/items/<id>/edit` | Edit an item |
 | `/manage/locations?room=loc-common-makerspace&location=loc-common-table-8` | Location tree and SVG shape editor for Table C |
 | `/manage/categories` | Categories |
-| `/manage/repairs` | Repair queue (`fixed=1` includes fixed reports); old `/manage/flags` links redirect here |
+| `/manage/repairs` | Repair queue (`fixed=1` includes fixed and done entries); old `/manage/flags` links redirect here |
+| `/manage/maintenance` | Maintenance schedules and history |
 | `/manage/recycle-bin` | Recycle bin |
 
 Grid filters are query parameters (`q`, repeated `kind`, `category`, `location`,
@@ -596,6 +598,34 @@ trusted channel.
 
 Reports are limited to 10 per IP every 10 minutes. The kiosk counts as one IP.
 A failed notification is logged but never loses the report.
+
+## Scheduled maintenance
+
+Equipment can have any number of maintenance tasks, set up in the **Maintenance**
+section of its item editor: a name, an interval (every N days, weeks, or
+months), the next due date, and optional instructions. Schedules are staff-only
+and never appear on the kiosk.
+
+When a task comes due, it joins **Manage → Repairs** with a **Maintenance**
+badge, posts to the same Teams channel as repair reports ("Maintenance due",
+with the instructions), and counts toward the header bell. It moves from open
+to in progress to **Done**, and both in progress and Done need a name in
+**Who's on it**; Done also takes an optional note. Until it's done, it's posted
+again every week ("Maintenance overdue"). Maintenance never changes the item's
+status.
+
+The next due date counts from the day the task was done: a two-week task done
+three days late is next due two weeks after that. To postpone a task, set a
+later **Next due** date in the editor. **Manage → Maintenance** lists every
+schedule, soonest first, with its current state, the last time it was done,
+and its full history.
+
+The API checks for due maintenance when it starts and then hourly, using
+calendar days in the Garage's time zone (America/New_York). A task never has
+more than one entry that isn't done, so restarts and repeated checks don't
+duplicate it. If a Teams post fails, the next check retries it. Retired items
+and removed tasks stop producing entries. Run a single API instance; two
+instances could each create an entry for the same due task.
 
 ## Item photos
 

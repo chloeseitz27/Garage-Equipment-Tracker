@@ -239,3 +239,22 @@ test('reports saved before problem types existed load as broken', async () => {
   await reloaded.load();
   assert.equal((await reloaded.getRepairs())[0]?.problem, 'broken');
 });
+
+test('visitors cannot file maintenance, and staff can add a completion note that reopening clears', async () => {
+  assert.equal((await report({ itemId: 'itm-saw', problem: 'maintenance', description: 'Oil it' })).status, 400);
+  assert.equal((await repository.getRepairs()).length, 0);
+
+  const { id } = await (await report({ itemId: 'itm-saw', problem: 'missing' })).json() as { id: string };
+  const patch = async (body: unknown): Promise<Repair> =>
+    (await staff(`/api/repairs/${id}`, { method: 'PATCH', body: JSON.stringify(body) })).json() as Promise<Repair>;
+
+  const fixed = await patch({ status: 'fixed', assignee: 'Sam', note: '  Found it in the closet  ' });
+  assert.deepEqual([fixed.status, fixed.note], ['fixed', 'Found it in the closet']);
+  assert.ok(fixed.completedAt && fixed.completedAt >= fixed.createdAt);
+  const edited = await patch({ note: 'Back on Workbench B' });
+  assert.deepEqual([edited.note, edited.completedAt], ['Back on Workbench B', fixed.completedAt]);
+  assert.equal((await staff(`/api/repairs/${id}`, { method: 'PATCH', body: JSON.stringify({ note: 'x'.repeat(1001) }) })).status, 400);
+
+  const reopened = await patch({ status: 'open' });
+  assert.deepEqual([reopened.note, reopened.assignee, reopened.completedAt], ['', '', undefined]);
+});

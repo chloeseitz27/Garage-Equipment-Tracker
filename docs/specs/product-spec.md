@@ -125,6 +125,7 @@ Equipment-only fields:
 | Quantity | Yes | Usually 1; small integer for identical units |
 | Training required | Yes | `none`, `orientation`, `supervised`, `certified` |
 | Safety notes | No | Verbatim text; shown wherever the item appears |
+| Maintenance | No | Staff-only recurring tasks: name, interval, next due date, optional instructions (§6.5.1) |
 
 Consumable-only fields:
 
@@ -270,8 +271,30 @@ their flag queue.
   the bulk category selection blank keeps existing assignments unchanged.
 - Work the repair queue: track each report from open to fixed, and correct the
   item's location, status, or stock when needed.
+- Schedule recurring maintenance on equipment (§6.5.1).
 - Bulk entry matters — cataloging a whole shelf one modal at a time is the
   fastest way to abandon this project.
+
+#### 6.5.1 Scheduled maintenance
+
+- Equipment can have one or more maintenance tasks, edited with the item: a
+  name, an interval (every N days, weeks, or months), the next due date
+  (defaulting to one interval from today), and optional instructions.
+  Consumables have none. Schedules are staff-only and never shown on the kiosk.
+- When a task comes due, it joins the repair queue (§6.4) with a
+  **Maintenance** badge and its due date, counts toward the header bell, and
+  posts to the volunteer Teams channel with its instructions. A task never has
+  more than one entry that isn't done.
+- Entries move from open to in progress to **Done**. In progress and Done both
+  require a name; Done also takes an optional note.
+- Until it's done, it's posted to Teams again every week as overdue.
+- The next due date counts from the day the task was actually done, not from
+  the original schedule. Staff can postpone by setting a later due date.
+- **Manage → Maintenance** lists every schedule, soonest first, with its current
+  state, the last time it was done and by whom, and the history of completions
+  and notes.
+- Maintenance never changes the item's status, and there's no way to skip an
+  occurrence.
 
 ### 6.6 Project Assistant
 

@@ -1,6 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  addInterval,
   EQUIPMENT_STATUSES,
+  garageDate,
+  maintenanceEntries,
+  MAINTENANCE_UNITS,
+  MAX_MAINTENANCE_INSTRUCTIONS_LENGTH,
+  MAX_MAINTENANCE_INTERVAL,
+  MAX_MAINTENANCE_NAME_LENGTH,
+  nextMaintenanceDue,
   STOCK_LEVELS,
   TRAINING_LEVELS,
   MAX_PHOTO_BYTES,
@@ -11,9 +19,12 @@ import {
   type Item,
   type ItemKind,
   type Location,
+  type MaintenanceTask,
+  type MaintenanceUnit,
+  type Repair,
 } from '@garage/shared';
 
-import { createItem, updateItem, uploadPhoto } from '../api.js';
+import { createItem, fetchRepairs, updateItem, uploadPhoto } from '../api.js';
 import { LocationPicker } from './LocationPicker.js';
 import { CategoryPicker } from './CategoryPicker.js';
 import { RoomMap } from './RoomMap.js';
@@ -45,9 +56,50 @@ interface FormState {
   quantity: string;
   trainingRequired: string;
   stockLevel: string;
+  maintenance: TaskForm[];
 }
 
-const toForm = (item: Item | null, categories: Category[], locations: Location[]): FormState => ({
+/** A maintenance task as edited. Equipment only. */
+interface TaskForm {
+  id: string;
+  name: string;
+  every: string;
+  unit: MaintenanceUnit;
+  instructions: string;
+  /** The next due date, as shown and edited. */
+  due: string;
+  /**
+   * What `due` showed when the editor opened (or its automatic value for a new
+   * task). Leaving it unchanged keeps `savedDue`, so a completion recorded while
+   * the editor is open isn't undone by saving.
+   */
+  shownDue: string;
+  /** The stored `dueDate`; null for a task that hasn't been saved yet. */
+  savedDue: string | null;
+}
+
+const toTaskForms = (item: Item | null, repairs: Repair[] | null): TaskForm[] =>
+  item?.kind === 'equipment'
+    ? (item.maintenance ?? []).map((task) => {
+      const shown = repairs ? nextMaintenanceDue(task, maintenanceEntries(repairs, item.id, task.id)) : task.dueDate;
+      return {
+        id: task.id,
+        name: task.name,
+        every: String(task.every),
+        unit: task.unit,
+        instructions: task.instructions,
+        due: shown,
+        shownDue: shown,
+        savedDue: task.dueDate,
+      };
+    })
+    : [];
+
+const newTaskId = (): string => `mnt-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+const UNIT_LABELS: Record<MaintenanceUnit, string> = { days: 'days', weeks: 'weeks', months: 'months' };
+
+const toForm = (item: Item | null, categories: Category[], locations: Location[], repairs: Repair[] | null = null): FormState => ({
   name: item?.name ?? '',
   kind: item?.kind ?? 'equipment',
   categoryIds: item ? [...item.categoryIds].sort() : categories[0] ? [categories[0].id] : [],
@@ -62,6 +114,7 @@ const toForm = (item: Item | null, categories: Category[], locations: Location[]
   quantity: item?.kind === 'equipment' ? String(item.quantity) : '1',
   trainingRequired: item?.kind === 'equipment' ? item.trainingRequired : 'none',
   stockLevel: item?.kind === 'consumable' ? item.stockLevel : 'in-stock',
+  maintenance: toTaskForms(item, repairs),
 });
 
 const splitList = (value: string): string[] =>
@@ -79,6 +132,9 @@ const optional = (value: string): string | undefined => {
 export function ItemEditor({ item, categories, locations, onSaved, onCancel }: Props): JSX.Element {
   const [baseline, setBaseline] = useState<FormState>(() => toForm(item, categories, locations));
   const [form, setForm] = useState<FormState>(baseline);
+  const [repairs, setRepairs] = useState<Repair[] | null>(null);
+  const latest = useRef({ form, baseline });
+  latest.current = { form, baseline };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -86,6 +142,7 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
   const photoInput = useRef<HTMLInputElement>(null);
   const imageTitleId = useId();
   const imageHintId = useId();
+  const maintenanceTitleId = useId();
   const upload = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const dirty = photoFile !== null || JSON.stringify(form) !== JSON.stringify(baseline);
@@ -102,11 +159,31 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
   useEffect(() => {
     // Catalog refreshes must not overwrite a draft while the user is editing it.
     if (dirtyRef.current) return;
-    const next = toForm(item, categories, locations);
+    const next = toForm(item, categories, locations, repairs);
     setForm(next);
     setBaseline(next);
     setError(null);
-  }, [item, categories, locations, dirtyRef]);
+  }, [item, categories, locations, repairs, dirtyRef]);
+
+  const hasMaintenance = item?.kind === 'equipment' && (item.maintenance?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!hasMaintenance) return;
+    let active = true;
+    // Next due dates depend on completion history; until it loads, stored dates are shown.
+    fetchRepairs()
+      .then((loaded) => {
+        if (!active) return;
+        const { form: current, baseline: saved } = latest.current;
+        if (JSON.stringify(current.maintenance) === JSON.stringify(saved.maintenance)) {
+          const maintenance = toTaskForms(item, loaded);
+          setForm((draft) => ({ ...draft, maintenance }));
+          setBaseline((draft) => ({ ...draft, maintenance }));
+        }
+        setRepairs(loaded);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [item, hasMaintenance]);
 
   useEffect(() => {
     mounted.current = true;
@@ -128,6 +205,57 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm((current) => ({ ...current, [key]: value }));
+
+  const updateTask = (id: string, changes: Partial<TaskForm>): void => setForm((current) => ({
+    ...current,
+    maintenance: current.maintenance.map((task) => {
+      if (task.id !== id) return task;
+      const next = { ...task, ...changes };
+      // A new task's due date follows its interval until someone picks a date.
+      const every = Number(next.every);
+      if (task.savedDue === null && task.due === task.shownDue && changes.due === undefined
+        && Number.isInteger(every) && every >= 1 && every <= MAX_MAINTENANCE_INTERVAL) {
+        next.due = next.shownDue = addInterval(garageDate(), every, next.unit);
+      }
+      return next;
+    }),
+  }));
+
+  const addTask = (): void => {
+    const due = addInterval(garageDate(), 1, 'months');
+    set('maintenance', [...form.maintenance, {
+      id: newTaskId(), name: '', every: '1', unit: 'months', instructions: '', due, shownDue: due, savedDue: null,
+    }]);
+  };
+
+  const buildMaintenance = (): MaintenanceTask[] | null => {
+    const tasks: MaintenanceTask[] = [];
+    for (const task of form.maintenance) {
+      const name = task.name.trim();
+      const every = Number(task.every);
+      if (!name) {
+        setError('Name each maintenance task.');
+        return null;
+      }
+      if (!Number.isInteger(every) || every < 1 || every > MAX_MAINTENANCE_INTERVAL) {
+        setError(`Maintenance intervals must be a whole number from 1 to ${MAX_MAINTENANCE_INTERVAL}.`);
+        return null;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(task.due)) {
+        setError(`Choose when "${name}" is next due.`);
+        return null;
+      }
+      tasks.push({
+        id: task.id,
+        name,
+        every,
+        unit: task.unit,
+        instructions: task.instructions.trim(),
+        dueDate: task.savedDue !== null && task.due === task.shownDue ? task.savedDue : task.due,
+      });
+    }
+    return tasks;
+  };
 
   const selectLocation = (locationId: string): void => {
     if (busy) return;
@@ -163,12 +291,15 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
         setError('Quantity must be a whole number of 1 or more.');
         return null;
       }
+      const maintenance = buildMaintenance();
+      if (!maintenance) return null;
       return {
         ...shared,
         kind: 'equipment',
         status: form.status as (typeof EQUIPMENT_STATUSES)[number],
         quantity,
         trainingRequired: form.trainingRequired as (typeof TRAINING_LEVELS)[number],
+        ...(maintenance.length ? { maintenance } : {}),
       };
     }
 
@@ -343,6 +474,82 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
             onChange={(event) => set('safetyNotes', event.target.value)}
           />
         </label>
+
+        {form.kind === 'equipment' ? (
+          <section className="editor-maintenance" aria-labelledby={maintenanceTitleId}>
+            <h4 id={maintenanceTitleId}>Maintenance</h4>
+            <p className="hint">
+              Staff only. When a task comes due, it joins the repair queue and posts to Teams. After it&apos;s done,
+              the next due date counts from the day it was done.
+            </p>
+            {form.maintenance.map((task, index) => {
+              const label = task.name.trim() || `maintenance task ${index + 1}`;
+              return (
+                <fieldset key={task.id} className="maintenance-task-fields">
+                  <legend className="visually-hidden">{`Maintenance task ${index + 1}`}</legend>
+                  <div className="field-row">
+                    <label>
+                      Task
+                      <input
+                        value={task.name}
+                        maxLength={MAX_MAINTENANCE_NAME_LENGTH}
+                        placeholder="e.g. Replace blade"
+                        onChange={(event) => updateTask(task.id, { name: event.target.value })}
+                      />
+                    </label>
+                    <div className="maintenance-interval">
+                      <span>Every</span>
+                      <span className="maintenance-interval-inputs">
+                        <input
+                          type="number"
+                          min={1}
+                          max={MAX_MAINTENANCE_INTERVAL}
+                          aria-label={`How often: ${label}`}
+                          value={task.every}
+                          onChange={(event) => updateTask(task.id, { every: event.target.value })}
+                        />
+                        <select
+                          aria-label={`Interval unit: ${label}`}
+                          value={task.unit}
+                          onChange={(event) => updateTask(task.id, { unit: event.target.value as MaintenanceUnit })}
+                        >
+                          {MAINTENANCE_UNITS.map((unit) => <option key={unit} value={unit}>{UNIT_LABELS[unit]}</option>)}
+                        </select>
+                      </span>
+                    </div>
+                    <label>
+                      Next due
+                      <input
+                        type="date"
+                        value={task.due}
+                        onChange={(event) => updateTask(task.id, { due: event.target.value })}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Remove ${label}`}
+                      title="Remove task"
+                      onClick={() => set('maintenance', form.maintenance.filter((candidate) => candidate.id !== task.id))}
+                    >
+                      <ActionIcon name="delete" />
+                    </button>
+                  </div>
+                  <label>
+                    Instructions <span className="hint">Optional. Included in the Teams post.</span>
+                    <textarea
+                      rows={2}
+                      maxLength={MAX_MAINTENANCE_INSTRUCTIONS_LENGTH}
+                      value={task.instructions}
+                      onChange={(event) => updateTask(task.id, { instructions: event.target.value })}
+                    />
+                  </label>
+                </fieldset>
+              );
+            })}
+            <button type="button" className="secondary" onClick={addTask}>Add maintenance task</button>
+          </section>
+        ) : null}
 
       </fieldset>
       <fieldset className="editor-fields editor-location" disabled={busy}>
