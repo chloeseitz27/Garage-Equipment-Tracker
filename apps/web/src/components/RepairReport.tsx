@@ -1,12 +1,15 @@
 import { useId, useState } from 'react';
-import { MAX_REPAIR_DESCRIPTION_LENGTH, REPAIR_PROBLEMS_BY_KIND, type ItemKind, type RepairProblem } from '@garage/shared';
+import { MAX_REPAIR_DESCRIPTION_LENGTH, REPAIR_PROBLEMS_BY_KIND, REPORTED_PROBLEMS, type ItemKind, type RepairProblem } from '@garage/shared';
 
 import { createRepair } from '../api.js';
+
+type ReportedProblem = (typeof REPORTED_PROBLEMS)[number];
 
 export const PROBLEM_LABELS: Record<RepairProblem, string> = {
   broken: 'Broken',
   missing: "Can't find it",
   low: 'Running low',
+  maintenance: 'Maintenance',
 };
 
 interface Props {
@@ -18,7 +21,7 @@ interface Props {
 /** Lets anyone at the kiosk report a problem with an item. Every report goes to the repair queue. */
 export function RepairReport({ itemId, itemName, kind }: Props): JSX.Element {
   const [open, setOpen] = useState(false);
-  const [problem, setProblem] = useState<RepairProblem | null>(null);
+  const [problem, setProblem] = useState<ReportedProblem | null>(null);
   const [description, setDescription] = useState('');
   const [hazard, setHazard] = useState(false);
   const [busy, setBusy] = useState(false);

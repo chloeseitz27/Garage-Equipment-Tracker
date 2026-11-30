@@ -9,7 +9,7 @@ export function isStaffOnlyLocation(locations: Location[], id: string): boolean 
   return getLocationPath(locations, id).some((location) => location.staffOnly);
 }
 
-/** Restricted names, hierarchy, IDs, and map coordinates never belong in a visitor catalog. */
+/** Restricted names, hierarchy, IDs, map coordinates, and maintenance schedules never belong in a visitor catalog. */
 export function publicCatalog(catalog: CatalogResponse): CatalogResponse {
   const index = indexLocations(catalog.locations);
   const restricted = new Set(catalog.locations.filter((location) =>
@@ -23,7 +23,11 @@ export function publicCatalog(catalog: CatalogResponse): CatalogResponse {
     ...catalog,
     access: 'public',
     locations,
-    items: catalog.items.map((item) => restricted.has(item.locationId)
-      ? { ...item, locationId: ASK_STAFF_LOCATION.id } : item),
+    items: catalog.items.map((item) => {
+      const visible = item.kind === 'equipment' && item.maintenance
+        ? (({ maintenance: _staffOnly, ...rest }) => rest)(item)
+        : item;
+      return restricted.has(item.locationId) ? { ...visible, locationId: ASK_STAFF_LOCATION.id } : visible;
+    }),
   };
 }

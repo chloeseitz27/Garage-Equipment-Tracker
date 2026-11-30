@@ -11,3 +11,4 @@ export * from './catalog.js';
 export * from './location-access.js';
 export * from './svg-map.js';
 export * from './photo.js';
+export * from './maintenance.js';

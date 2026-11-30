@@ -11,6 +11,7 @@ import { photoRoutes } from './routes/photos.js';
 import { repairRoutes } from './routes/repairs.js';
 import { createPhotoStore } from './photos.js';
 import { createRepairNotifier } from './notifications.js';
+import { startMaintenanceChecks } from './maintenance.js';
 
 const repository = await createRepository();
 
@@ -57,6 +58,7 @@ app.listen(config.port, () => {
   console.log(`[api] listening on http://localhost:${config.port}`);
   console.log(`[api] assistant provider: ${provider.name}`);
   console.log(`[api] repair notifications: ${repairNotifier.name}`);
+  startMaintenanceChecks({ repository, notifier: repairNotifier, appUrl: config.repairNotifications.appUrl });
   if (isUsingDefaultSecrets) {
     console.warn('[api] Using default STAFF_PASSPHRASE / SESSION_SECRET. Copy .env.example to .env before demoing.');
   }

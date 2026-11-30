@@ -24,7 +24,7 @@ import {
   type UpdateRepairInput,
 } from '@garage/shared';
 
-import { RepairUpdateError, type CatalogRepository } from './catalog-repository.js';
+import { RepairUpdateError, type CatalogRepository, type NewRepair } from './catalog-repository.js';
 
 /**
  * Azure Cosmos DB implementation of the catalog repository — the successor the
@@ -259,16 +259,23 @@ export class CosmosCatalogRepository implements CatalogRepository {
     return (await this.readPartition<unknown>('repair')).map((repair) => repairSchema.parse(repair));
   }
 
-  async addRepair(input: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair> {
+  async addRepair(input: NewRepair): Promise<Repair> {
     const now = new Date().toISOString();
     return this.create('repair', {
       ...input,
       id: `rep-${randomBytes(6).toString('hex')}`,
       status: 'open' as const,
       assignee: '',
+      note: '',
       createdAt: now,
       updatedAt: now,
     });
+  }
+
+  async setRepairNotifiedAt(id: string, notifiedAt: string): Promise<void> {
+    const { resource } = await this.container.item(id, 'repair').read<StoredDoc>();
+    if (!resource) return;
+    await this.upsert('repair', { ...repairSchema.parse(toDomain<unknown>(resource)), notifiedAt });
   }
 
   async updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {

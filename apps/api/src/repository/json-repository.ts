@@ -17,7 +17,7 @@ import {
   type UpdateRepairInput,
 } from '@garage/shared';
 
-import { RepairUpdateError, type CatalogRepository } from './catalog-repository.js';
+import { RepairUpdateError, type CatalogRepository, type NewRepair } from './catalog-repository.js';
 
 /**
  * JSON files on disk, held in memory and rewritten on change.
@@ -163,13 +163,14 @@ export class JsonCatalogRepository implements CatalogRepository {
     return [...this.repairs];
   }
 
-  async addRepair(input: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair> {
+  async addRepair(input: NewRepair): Promise<Repair> {
     const now = new Date().toISOString();
     const repair: Repair = {
       ...input,
       id: `rep-${randomBytes(6).toString('hex')}`,
       status: 'open',
       assignee: '',
+      note: '',
       createdAt: now,
       updatedAt: now,
     };
@@ -177,6 +178,12 @@ export class JsonCatalogRepository implements CatalogRepository {
     await this.persist('repairs.json', next);
     this.repairs = next;
     return repair;
+  }
+
+  async setRepairNotifiedAt(id: string, notifiedAt: string): Promise<void> {
+    const next = this.repairs.map((candidate) => (candidate.id === id ? { ...candidate, notifiedAt } : candidate));
+    await this.persist('repairs.json', next);
+    this.repairs = next;
   }
 
   async updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {

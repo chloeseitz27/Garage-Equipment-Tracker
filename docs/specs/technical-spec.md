@@ -78,6 +78,16 @@ interface Equipment extends ItemBase {
   status: EquipmentStatus;
   quantity: number;
   trainingRequired: TrainingLevel;
+  maintenance?: MaintenanceTask[]; // staff-only; ids unique per item; stripped by publicCatalog
+}
+
+interface MaintenanceTask {    // product spec §6.5.1
+  id: string;
+  name: string;
+  every: number;               // 1..999
+  unit: 'days' | 'weeks' | 'months';
+  instructions: string;
+  dueDate: string;             // YYYY-MM-DD: first due, or a later date to postpone to
 }
 
 interface Consumable extends ItemBase {
@@ -103,14 +113,19 @@ interface Category {
   name: string;
 }
 
-interface Repair {             // product spec §6.4
+interface Repair {             // product spec §6.4, §6.5.1
   id: string;
   itemId: string;
-  problem: 'broken' | 'missing' | 'low'; // not `type`: Cosmos uses that as the partition key
-  description: string;        // required for broken; may be empty otherwise
+  problem: 'broken' | 'missing' | 'low' | 'maintenance'; // not `type`: Cosmos uses that as the partition key
+  description: string;        // required for broken; the task name for maintenance
   hazard: boolean;            // broken only
-  status: 'open' | 'in-progress' | 'fixed';
-  assignee: string;           // who's on it; required for in-progress, kept when fixed, cleared on open
+  status: 'open' | 'in-progress' | 'fixed'; // `fixed` is shown as "Done" for maintenance
+  assignee: string;           // who's on it; required for in-progress (and maintenance done), kept when fixed, cleared on open
+  note: string;               // optional completion note; cleared on open
+  completedAt?: string;       // set when it becomes fixed; cleared if reopened
+  maintenanceTaskId?: string; // maintenance only
+  dueDate?: string;           // maintenance only: the date it came due
+  notifiedAt?: string;        // maintenance only: last Teams post, for weekly reminders
   createdAt: string;
   updatedAt: string;
 }
@@ -417,7 +432,7 @@ REST, JSON, served by Express under `/api`.
 | `POST` | `/api/auth/logout` | staff | |
 | `POST` | `/api/repairs` | none | Problem report (product spec §6.4); rate limited; notifies volunteers |
 | `GET` | `/api/repairs` | staff | Reports, newest first |
-| `PATCH` | `/api/repairs/:id` | staff | Set `status` (`open`, `in-progress`, `fixed`) and/or `assignee` |
+| `PATCH` | `/api/repairs/:id` | staff | Set `status` (`open`, `in-progress`, `fixed`), `assignee`, and/or `note` |
 
 Reports are stored separately from the catalog (`repairs.json`, or the Cosmos
 `repair` partition) and are not cached. A missing `repairs.json` loads as
@@ -434,14 +449,40 @@ shares one IP, so this is also the kiosk's combined limit. The former
 Staff share one sign-in, so the person working on a repair is a typed
 `assignee` (up to 80 characters), not an account. `applyRepairUpdate`
 (`packages/shared`) applies one rule in both repositories: `in-progress`
-requires a non-empty name, `fixed` keeps it as the person who fixed it, and
-moving back to `open` clears it. The queue pre-fills the last name used on
-the device (local storage) for open repairs.
+requires a non-empty name, and so does `fixed` for maintenance; `fixed` keeps
+the name as the person who fixed it and records `completedAt`; moving back to
+`open` clears the name, note, and completion time. The queue pre-fills the
+last name used on the device (local storage) for open repairs. Anonymous
+reports can't use `problem: 'maintenance'`.
+
+### Scheduled maintenance
+
+Maintenance tasks live on equipment items (product spec §6.5.1), but the next
+due date is derived, never stored: `nextMaintenanceDue` (`packages/shared`)
+returns the task's `dueDate` until it's first done, then one interval after the
+latest `completedAt` (as a calendar day in America/New_York), unless `dueDate`
+is later. Deriving it means completing a task never writes to the catalog, so
+an item editor left open can't undo a completion. The editor shows the derived
+date and saves a changed date as the new `dueDate`; an unchanged one keeps the
+stored value. Months clamp to shorter month ends (Jan 31 + 1 month = Feb 28).
+
+`checkMaintenance` (`apps/api/src/maintenance.ts`) runs at API startup and then
+hourly, without overlapping runs. For each task on live equipment, it:
+
+- does nothing if the task already has an entry that isn't fixed, except to
+  re-post it to Teams ("Maintenance overdue") once `notifiedAt` is a week old,
+  or to retry the first post if `notifiedAt` was never set;
+- otherwise creates a `problem: 'maintenance'` entry once the next due date is
+  today or earlier, and posts "Maintenance due" with the task's instructions.
+
+Retired items, consumables, and removed tasks produce nothing. The check runs
+in the API process and isn't coordinated across replicas, so the API must run
+as a single instance (or the check must move to a scheduled job).
 
 Notifications go through a `RepairNotifier` interface
 (`apps/api/src/notifications.ts`). `composeRepairNotification` builds
 channel-neutral content: a headline by problem type ("Repair needed", "Can't
-find it", or "Running low"), a subject (prefixed `[SAFETY HAZARD]` for hazards), item,
+find it", "Running low", "Maintenance due", or "Maintenance overdue"), a subject (prefixed `[SAFETY HAZARD]` for hazards), item,
 full location path, description, time, report ID, a plain-text rendering, and
 a link to the repair queue when `PUBLIC_APP_URL` is set. Providers only deliver
 it:
