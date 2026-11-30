@@ -4,6 +4,8 @@ param location string
 @maxLength(24)
 param accountName string
 param principalId string = ''
+@description('Principal id of the hosted app\'s managed identity. Leave empty to skip.')
+param appPrincipalId string = ''
 
 resource account 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: accountName
@@ -46,6 +48,16 @@ resource access 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empt
   properties: {
     roleDefinitionId: contributorRole
     principalId: principalId
+  }
+}
+
+resource appAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(appPrincipalId)) {
+  name: guid(container.id, appPrincipalId, contributorRole)
+  scope: container
+  properties: {
+    roleDefinitionId: contributorRole
+    principalId: appPrincipalId
+    principalType: 'ServicePrincipal'
   }
 }
 

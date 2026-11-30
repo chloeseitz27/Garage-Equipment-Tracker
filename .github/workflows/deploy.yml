@@ -1,0 +1,101 @@
+name: Deploy
+
+# Every push to main that passes CI is built into an image and rolled out to
+# Azure Container Apps. Infrastructure and secrets are managed by
+# scripts/deploy-infra.ps1; this workflow only changes the image.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two rollouts at once; a newer one waits rather than cancelling.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: name
+        # Registry paths must be lowercase.
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/garage-equipment-tracker"
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+          echo "image=$repo:$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.name.outputs.image }}
+            ${{ steps.name.outputs.repo }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    # Set up by scripts/deploy-infra.ps1. Until then, images are built but not rolled out.
+    if: vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    # The deploy identity trusts only this environment's OIDC tokens.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Roll out the image
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt
+          az containerapp update \
+            --name "${{ vars.AZURE_CONTAINER_APP }}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --image "${{ needs.image.outputs.image }}" \
+            --output none
+      - name: Wait for the new revision to be healthy
+        run: |
+          image="${{ needs.image.outputs.image }}"
+          url="https://$(az containerapp show \
+            --name "${{ vars.AZURE_CONTAINER_APP }}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --query properties.configuration.ingress.fqdn -o tsv)"
+          for attempt in $(seq 1 30); do
+            running=$(az containerapp revision list \
+              --name "${{ vars.AZURE_CONTAINER_APP }}" \
+              --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+              --query "[?properties.active && properties.template.containers[0].image=='$image'] | [0].properties.runningState" -o tsv)
+            if [ "$running" = "Running" ] && curl -fsS "$url/api/health" > /dev/null; then
+              echo "Deployed $image to $url"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The new revision did not become healthy. Check: az containerapp logs show -n ${{ vars.AZURE_CONTAINER_APP }} -g ${{ vars.AZURE_RESOURCE_GROUP }}"
+          exit 1

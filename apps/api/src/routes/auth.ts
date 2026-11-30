@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { loginSchema } from '@garage/shared';
 
 import { clearSession, isStaff, issueSession, isValidPassphrase } from '../auth.js';
+import { rateLimit } from '../middleware.js';
 
 export function authRoutes(): Router {
   const router = Router();
@@ -10,7 +11,8 @@ export function authRoutes(): Router {
     res.json({ staff: isStaff(req) });
   });
 
-  router.post('/login', (req, res) => {
+  // The hosted app is on the public internet, so cap guesses at the shared passphrase.
+  router.post('/login', rateLimit({ windowMs: 15 * 60_000, max: 20 }), (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success || !isValidPassphrase(parsed.data.passphrase)) {
       res.status(401).json({ error: 'Incorrect passphrase' });

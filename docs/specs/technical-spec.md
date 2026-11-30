@@ -24,7 +24,7 @@ explicitly so they're chosen rather than discovered later.
 | Backend | Node + Express |
 | Storage | Cosmos DB for deployment; JSON files for local development (§4) |
 | Assistant | Hosted LLM behind a provider interface (§6) |
-| Runtime | Local only — runs on the kiosk machine (§9) |
+| Runtime | One container on Azure Container Apps serving the API and the built web app (§9.3); `npm run dev` locally |
 
 One language across the stack means the item model is defined once, in
 `packages/shared`, and imported by both sides. Given the assistant's grounding
@@ -678,10 +678,12 @@ signed httpOnly session cookie with a short idle expiry. Staff list and
 passphrase come from environment config, never committed.
 
 This is deliberately minimal and is **not** a production answer — it has no
-individual accountability and no per-user audit trail. It's acceptable because
-the demo runs locally on a trusted machine with seeded data. Post-hackathon this
+individual accountability and no per-user audit trail. Post-hackathon this
 should become Entra ID, which is why auth sits behind a single middleware rather
-than being checked inline in each route.
+than being checked inline in each route. Now that the app is hosted on the
+public internet, sign-in attempts are limited to 20 per IP per 15 minutes, the
+cookie is `Secure`, and the deploy script refuses passphrases under 8
+characters and never deploys the development defaults.
 
 Requirements that carry over regardless of mechanism:
 
@@ -723,6 +725,38 @@ call. Even locally, apply a simple per-IP rate limit and cap input length. This
 is a five-minute change that prevents an accidental loop from burning a quota
 mid-hackathon.
 
+Limits are in memory per process. Behind the Container Apps ingress, the API
+sets `trust proxy` (`TRUST_PROXY=1`) so `req.ip` is the visitor's address from
+`X-Forwarded-For`; without it, every visitor would share the proxy's address and
+one limit.
+
+### 9.3 Hosting
+
+One image (`Dockerfile`) builds the shared package, API, and web app, then
+copies only production dependencies and build output into a slim Node 22 image
+that runs as the unprivileged `node` user. `.env` is never copied in. When
+`apps/web/dist` exists, the API serves it (`apps/api/src/web-app.ts`): hashed
+assets are cached immutably, `index.html` is revalidated on every load so a
+deploy takes effect immediately, and other GETs outside `/api` return
+`index.html` for client-side routes. In development Vite serves the app instead.
+
+Azure Container Apps runs exactly one replica, always on, because the
+maintenance check (§5) and the rate limits run in-process. The app signs in to
+Cosmos and Blob storage as the user-assigned identity `garage-app-identity`
+(`AZURE_CLIENT_ID` selects it for `DefaultAzureCredential`). Secrets are
+Container Apps secrets supplied by `scripts/deploy-infra.ps1`: a generated
+session secret, a required staff passphrase, and an optional Teams webhook URL;
+the Bicep template rejects a session secret under 32 characters or a
+passphrase under 8.
+
+Deployment is split by rate of change. `deploy-infra.ps1` reconciles
+infrastructure and secrets on demand. The Deploy workflow
+(`.github/workflows/deploy.yml`) runs after CI passes on `main`: it pushes the
+image to GHCR tagged with the commit, then signs in as `garage-deploy-identity`
+through a federated credential trusted only for this repository's `production`
+environment, with Contributor on the container app alone, and updates the image.
+No Azure credential is stored in GitHub.
+
 ---
 
 ## 10. Testing
@@ -758,7 +792,7 @@ Chosen for hackathon speed; each needs revisiting before real use.
 | JSON local-development storage | No concurrency, no transactions | Use the implemented Cosmos backend for deployment |
 | Shared passphrase auth | No individual accountability | Entra ID behind the same middleware |
 | Client-side search | Whole catalog to every client | Server-side search endpoint |
-| Local-only run | Single machine, manual start | Container + App Service |
+| Single always-on replica | No redundancy; maintenance checks and rate limits are in-process | Move the due check to a Container Apps job and limits to a shared store, then scale out |
 
 ---
 

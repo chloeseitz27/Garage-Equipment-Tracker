@@ -42,12 +42,13 @@ export const issueSession = (res: Response): void => {
   res.cookie(COOKIE_NAME, createToken(), {
     httpOnly: true,
     sameSite: 'lax',
+    secure: config.secureCookies,
     maxAge: config.sessionTtlMinutes * 60_000,
   });
 };
 
 export const clearSession = (res: Response): void => {
-  res.clearCookie(COOKIE_NAME);
+  res.clearCookie(COOKIE_NAME, { httpOnly: true, sameSite: 'lax', secure: config.secureCookies });
 };
 
 export const isStaff = (req: Request): boolean => isValidToken(req.cookies?.[COOKIE_NAME]);

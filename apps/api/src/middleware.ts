@@ -12,7 +12,8 @@ export const asyncHandler =
  *
  * `/api/assistant/recommend` is unauthenticated by design and costs money per
  * call, so an accidental loop shouldn't burn the quota mid-hackathon
- * (technical-spec.md §9.2). In-memory is fine for a single kiosk process.
+ * (technical-spec.md §9.2). In-memory is fine for the single API process; behind
+ * a proxy, `trust proxy` must be set or every visitor shares the proxy's IP.
  */
 export function rateLimit(options: { windowMs: number; max: number }): RequestHandler {
   const hits = new Map<string, { count: number; resetAt: number }>();
@@ -20,6 +21,10 @@ export function rateLimit(options: { windowMs: number; max: number }): RequestHa
   return (req, res, next) => {
     const key = req.ip ?? 'unknown';
     const now = Date.now();
+    // Publicly reachable, so don't let one-off visitors accumulate forever.
+    if (hits.size > 10_000) {
+      for (const [ip, entry] of hits) if (entry.resetAt <= now) hits.delete(ip);
+    }
     const entry = hits.get(key);
 
     if (!entry || entry.resetAt <= now) {

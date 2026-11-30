@@ -19,3 +19,17 @@ jobs:
       # Includes schema + referential validation of data/seed. Broken seed data
       # breaks the demo silently (technical-spec.md §10).
       - run: npm test
+
+  # The Deploy workflow builds and pushes this image after merges to main;
+  # building it here catches a broken Dockerfile before merge.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

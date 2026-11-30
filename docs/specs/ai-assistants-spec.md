@@ -42,11 +42,10 @@ From the chatbot spec, applying to both surfaces:
 ### 3.1 Hosting
 
 One API, hosted in **Azure Container Apps**, serves the kiosk, the Teams agent,
-and staff. The local-only setup is retired.
+and staff. The local-only setup is retired. **Built** (README: Hosting).
 
 - The container uses a managed identity with Cosmos data access and **Storage
-  Blob Data Contributor** on the photo container. The current Bicep grants
-  these only to the deploying user.
+  Blob Data Contributor** on the photo container.
 - The default Container Apps address is used for now (`PUBLIC_APP_URL`); a
   custom domain can come later.
 - The kiosk becomes a browser pointed at the hosted app. Without internet it

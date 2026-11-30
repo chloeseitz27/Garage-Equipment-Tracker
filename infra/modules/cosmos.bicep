@@ -19,6 +19,9 @@ param containerName string = 'catalog'
 @description('Object id granted Cosmos data-plane access. Leave empty to skip.')
 param principalId string = ''
 
+@description('Principal id of the hosted app\'s managed identity, granted the same data access. Leave empty to skip.')
+param appPrincipalId string = ''
+
 @description('''
 Free tier gives 1000 RU/s + 25 GB. One account per subscription, and it can only
 be set at creation — an existing account cannot be converted.
@@ -106,6 +109,16 @@ resource dataAccess 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@20
   properties: {
     roleDefinitionId: '${account.id}/sqlRoleDefinitions/${dataContributorRoleId}'
     principalId: principalId
+    scope: account.id
+  }
+}
+
+resource appDataAccess 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-11-15' = if (!empty(appPrincipalId)) {
+  parent: account
+  name: guid(account.id, appPrincipalId, dataContributorRoleId)
+  properties: {
+    roleDefinitionId: '${account.id}/sqlRoleDefinitions/${dataContributorRoleId}'
+    principalId: appPrincipalId
     scope: account.id
   }
 }

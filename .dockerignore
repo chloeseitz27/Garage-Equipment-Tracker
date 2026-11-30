@@ -1,0 +1,19 @@
+# Secrets and local state never go into the image.
+.env
+.env.*
+data/runtime
+data/photos
+
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.git
+.github
+infra
+scripts/*.ps1
+**/*.test.ts
+**/*.test.tsx
+.json-repository-test-*
+*.log
+Dockerfile
+.dockerignore
