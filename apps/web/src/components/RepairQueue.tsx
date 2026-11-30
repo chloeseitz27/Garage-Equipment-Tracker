@@ -77,11 +77,6 @@ export function RepairQueue({ items, locations, onEditItem }: Props): JSX.Elemen
         Repairs{' '}
         {activeCount > 0 ? <span className="badge">{activeCount} active</span> : <span className="muted">— all clear</span>}
       </h3>
-      <p className="muted small">
-        Problems reported from the kiosk: broken items, items people can&apos;t find, and supplies running low.
-        Volunteers are notified of each new report. Reports don&apos;t change the item; edit it to correct its
-        location, status, or stock.
-      </p>
 
       <label className="inline-check">
         <input

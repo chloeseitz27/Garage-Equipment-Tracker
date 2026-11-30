@@ -19,6 +19,7 @@ const { createRoot } = await import('react-dom/client');
 const { createMemoryRouter, RouterProvider } = await import('react-router-dom');
 const { ItemDetail } = await import('./ItemDetail.js');
 const { RepairQueue } = await import('./RepairQueue.js');
+const { RepairBell } = await import('./RepairBell.js');
 
 const saw: Item = {
   id: 'saw', name: 'Band Saw', kind: 'equipment', status: 'available',
@@ -255,4 +256,39 @@ test('the repair queue labels running-low and can\'t-find reports, shows stock, 
   assert.match(rows[1]?.textContent ?? '', /Band Saw.*Can't find it/);
   assert.equal(host.querySelectorAll('.repair-description').length, 0);
   assert.equal(host.querySelectorAll('.kind-safety').length, 0);
+});
+
+test('the header bell counts unfixed repairs, links to the queue, and updates after a status change', async () => {
+  let saved = [repair('rep-1'), repair('rep-2', { status: 'in-progress' }), repair('rep-3', { status: 'fixed' })];
+  respond = async (url, options) => {
+    if (url === '/api/repairs') return Response.json(saved);
+    const { status } = JSON.parse(String(options?.body)) as { status: Repair['status'] };
+    saved = saved.map((entry) => (entry.id === 'rep-1' ? { ...entry, status } : entry));
+    return Response.json(saved.find((entry) => entry.id === 'rep-1'));
+  };
+  router = createMemoryRouter([{
+    path: '*',
+    element: createElement('div', null,
+      createElement(RepairBell),
+      createElement(RepairQueue, { items: catalog.items, locations: catalog.locations, onEditItem: () => {} })),
+  }]);
+  const active = router;
+  await act(async () => { root.render(createElement(RouterProvider, { router: active })); });
+
+  const bell = host.querySelector<HTMLAnchorElement>('.repair-bell')!;
+  assert.equal(bell.getAttribute('href'), '/manage/repairs');
+  assert.equal(bell.getAttribute('aria-label'), 'Repair queue: 2 active');
+  assert.equal(bell.querySelector('.repair-bell-count')?.textContent, '2');
+
+  const select = host.querySelector<HTMLSelectElement>('.repair-list select')!;
+  await act(async () => {
+    select.value = 'fixed';
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  assert.equal(bell.querySelector('.repair-bell-count')?.textContent, '1');
+
+  saved = saved.map((entry) => ({ ...entry, status: 'fixed' as const }));
+  await act(async () => { window.dispatchEvent(new dom.window.Event('focus')); });
+  assert.equal(bell.getAttribute('aria-label'), 'Repair queue: none active');
+  assert.equal(bell.querySelector('.repair-bell-count'), null);
 });

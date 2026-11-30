@@ -39,8 +39,15 @@ export const fetchCatalog = (): Promise<CatalogResponse> => request('/api/catalo
   signal: AbortSignal.timeout(10_000),
 });
 
+/** Fired on `window` after this tab adds a repair or changes its status. */
+export const REPAIRS_CHANGED_EVENT = 'garage-inventory:repairs-changed';
+const announceRepairsChanged = <T,>(result: T): T => {
+  window.dispatchEvent(new window.Event(REPAIRS_CHANGED_EVENT));
+  return result;
+};
+
 export const createRepair = (input: CreateRepairInput): Promise<{ id: string }> =>
-  request('/api/repairs', { method: 'POST', body: JSON.stringify(input) });
+  request<{ id: string }>('/api/repairs', { method: 'POST', body: JSON.stringify(input) }).then(announceRepairsChanged);
 
 export const recommend = (projectDescription: string, signal?: AbortSignal): Promise<RecommendResponse> =>
   request('/api/assistant/recommend', {
@@ -128,7 +135,7 @@ export const deleteCategory = (id: string): Promise<void> =>
 export const fetchRepairs = (): Promise<Repair[]> => request('/api/repairs');
 
 export const updateRepairStatus = (id: string, status: RepairStatus): Promise<Repair> =>
-  request(`/api/repairs/${encodeURIComponent(id)}`, {
+  request<Repair>(`/api/repairs/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
-  });
+  }).then(announceRepairsChanged);
