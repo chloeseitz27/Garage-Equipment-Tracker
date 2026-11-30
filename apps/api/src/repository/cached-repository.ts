@@ -3,9 +3,10 @@ import {
   type CatalogResponse,
   type Category,
   type CreateItemInput,
-  type Flag,
   type Item,
   type Location,
+  type Repair,
+  type UpdateRepairInput,
 } from '@garage/shared';
 import type { CatalogRepository } from './catalog-repository.js';
 
@@ -123,16 +124,17 @@ export class CachedCatalogRepository implements CatalogRepository {
     return this.write(() => this.repository.deleteCategory(id));
   }
 
-  getFlags(): Promise<Flag[]> {
-    return this.repository.getFlags();
+  // Repairs are not catalog data and are never cached.
+  getRepairs(): Promise<Repair[]> {
+    return this.repository.getRepairs();
   }
 
-  addFlag(flag: Omit<Flag, 'id' | 'createdAt' | 'resolved'>): Promise<Flag> {
-    return this.repository.addFlag(flag);
+  addRepair(repair: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair> {
+    return this.repository.addRepair(repair);
   }
 
-  setFlagResolved(id: string, resolved: boolean): Promise<Flag | null> {
-    return this.repository.setFlagResolved(id, resolved);
+  updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {
+    return this.repository.updateRepair(id, update);
   }
 
   invalidate(): void {

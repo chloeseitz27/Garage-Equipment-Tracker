@@ -26,7 +26,6 @@ async function fixture(t: TestContext, items: unknown[]) {
     'items.json': items,
     'locations.json': [{ id: 'loc-shop', name: 'Shop', kind: 'room', parentId: null }],
     'categories.json': [{ id: 'cat-tools', name: 'Tools' }, { id: 'cat-wood', name: 'Woodworking' }],
-    'flags.json': [],
   };
   await Promise.all(Object.entries(files).map(([name, data]) =>
     writeFile(join(dataDir, name), JSON.stringify(data), 'utf8')));

@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import {
   categoriesFileSchema,
   findCatalogProblems,
-  flagsFileSchema,
   itemsFileSchema,
   locationsFileSchema,
 } from '@garage/shared';
@@ -35,9 +34,8 @@ const parse = (schema, raw, name) => {
 const items = parse(itemsFileSchema, await readJson('items.json'), 'items.json');
 const locations = parse(locationsFileSchema, await readJson('locations.json'), 'locations.json');
 const categories = parse(categoriesFileSchema, await readJson('categories.json'), 'categories.json');
-const flags = parse(flagsFileSchema, await readJson('flags.json'), 'flags.json');
 
-const problems = findCatalogProblems({ items, locations, categories, flags });
+const problems = findCatalogProblems({ items, locations, categories });
 
 if (problems.length > 0) {
   console.error(`\n${problems.length} integrity problem(s) in ${dir}:`);

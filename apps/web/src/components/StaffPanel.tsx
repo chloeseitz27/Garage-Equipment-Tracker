@@ -2,10 +2,10 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, usePa
 import { isRetired, retiredItems, type CatalogResponse } from '@garage/shared';
 import { BulkEntry } from './BulkEntry.js';
 import { CategoryManager } from './CategoryManager.js';
-import { FlagQueue } from './FlagQueue.js';
 import { ItemEditor } from './ItemEditor.js';
 import { ItemsManager } from './ItemsManager.js';
 import { LocationManager } from './LocationManager.js';
+import { RepairQueue } from './RepairQueue.js';
 
 interface Props {
   catalog: CatalogResponse;
@@ -16,7 +16,7 @@ const SECTIONS = [
   ['items', 'Items'],
   ['locations', 'Locations'],
   ['categories', 'Categories'],
-  ['flags', 'Flag queue'],
+  ['repairs', 'Repairs'],
   ['recycle-bin', 'Recycle bin'],
 ] as const;
 
@@ -79,8 +79,10 @@ export function StaffPanel({ catalog, onChanged }: Props): JSX.Element {
         <Route path="items/:itemId/edit" element={<EditItemPage catalog={catalog} onChanged={onChanged} />} />
         <Route path="locations" element={<LocationManager locations={catalog.locations} items={catalog.items} onChanged={onChanged} />} />
         <Route path="categories" element={<CategoryManager categories={catalog.categories} items={catalog.items} onChanged={onChanged} />} />
-        <Route path="flags" element={
-          <FlagQueue items={catalog.items} locations={catalog.locations} onEditItem={(item) => {
+        {/* The flag queue was folded into repairs; keep old bookmarks working. */}
+        <Route path="flags" element={<Navigate to="/manage/repairs" replace />} />
+        <Route path="repairs" element={
+          <RepairQueue items={catalog.items} locations={catalog.locations} onEditItem={(item) => {
             void navigate(`/manage/items/${encodeURIComponent(item.id)}/edit`);
           }} />
         } />

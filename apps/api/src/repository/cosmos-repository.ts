@@ -14,23 +14,27 @@ import {
   findCatalogProblems,
   LOCATION_WRITE_BATCH_LIMIT,
   itemSchema,
+  repairSchema,
+  applyRepairUpdate,
   type Category,
   type CreateItemInput,
-  type Flag,
   type Item,
   type Location,
+  type Repair,
+  type UpdateRepairInput,
 } from '@garage/shared';
 
-import type { CatalogRepository } from './catalog-repository.js';
+import { RepairUpdateError, type CatalogRepository } from './catalog-repository.js';
 
 /**
  * Azure Cosmos DB implementation of the catalog repository — the successor the
  * technical spec left room for (§4, §11).
  *
- * Layout: a single container partitioned on `/type`. Four logical partitions
- * (`item`, `location`, `category`, `flag`) keep the whole catalog inside the
- * free tier's 1000 RU/s, where four separate containers would each demand a
- * 400 RU/s minimum and blow past it.
+ * Layout: a single container partitioned on `/type`. The logical partitions
+ * (`item`, `location`, `category`, `repair`) keep the whole catalog inside the
+ * free tier's 1000 RU/s, where separate containers would each demand a
+ * 400 RU/s minimum and blow past it. Documents in the retired `flag` partition
+ * are no longer read.
  *
  * Domain records are stored as-is. `Item` is a discriminated union whose two
  * arms carry different required fields, so storing documents rather than rows
@@ -38,7 +42,7 @@ import type { CatalogRepository } from './catalog-repository.js';
  * would need.
  */
 
-type DocType = 'item' | 'location' | 'category' | 'flag';
+type DocType = 'item' | 'location' | 'category' | 'repair';
 
 /** Cosmos system properties, plus the partition key we add on write. */
 interface StoredDoc {
@@ -89,14 +93,14 @@ export class CosmosCatalogRepository implements CatalogRepository {
 
     this.container = client.database(database).container(container);
 
-    const [items, locations, categories, flags] = await Promise.all([
+    const [items, locations, categories, repairs] = await Promise.all([
       this.getItems(),
       this.getLocations(),
       this.getCategories(),
-      this.getFlags(),
+      this.getRepairs(),
     ]);
 
-    const problems = findCatalogProblems({ items, locations, categories, flags });
+    const problems = findCatalogProblems({ items, locations, categories, repairs });
     if (problems.length > 0) {
       throw new Error(
         `Catalog in Cosmos (${database}/${container}) is inconsistent:\n  - ${problems.join('\n  - ')}`,
@@ -251,31 +255,38 @@ export class CosmosCatalogRepository implements CatalogRepository {
     await this.remove('category', id);
   }
 
-  async getFlags(): Promise<Flag[]> {
-    return this.readPartition<Flag>('flag');
+  async getRepairs(): Promise<Repair[]> {
+    return (await this.readPartition<unknown>('repair')).map((repair) => repairSchema.parse(repair));
   }
 
-  async addFlag(input: Omit<Flag, 'id' | 'createdAt' | 'resolved'>): Promise<Flag> {
-    return this.create('flag', {
+  async addRepair(input: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair> {
+    const now = new Date().toISOString();
+    return this.create('repair', {
       ...input,
-      id: `flg-${randomBytes(6).toString('hex')}`,
-      createdAt: new Date().toISOString(),
-      resolved: false,
+      id: `rep-${randomBytes(6).toString('hex')}`,
+      status: 'open' as const,
+      assignee: '',
+      createdAt: now,
+      updatedAt: now,
     });
   }
 
-  async setFlagResolved(id: string, resolved: boolean): Promise<Flag | null> {
+  async updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null> {
+    let resource: StoredDoc | undefined;
     try {
-      const { resource } = await this.container.item(id, 'flag').read<StoredDoc>();
-      if (!resource) return null;
-
-      const flag = { ...toDomain<Flag>(resource), resolved };
-      await this.upsert('flag', flag);
-      return flag;
+      ({ resource } = await this.container.item(id, 'repair').read<StoredDoc>());
     } catch (error) {
       if ((error as { code?: number }).code === 404) return null;
       throw error;
     }
+    if (!resource) return null;
+
+    const current = repairSchema.parse(toDomain<unknown>(resource));
+    const result = applyRepairUpdate(current, update);
+    if ('error' in result) throw new RepairUpdateError(result.error);
+    const repair = { ...current, ...result, updatedAt: new Date().toISOString() };
+    await this.upsert('repair', repair);
+    return repair;
   }
 
   /** Reads just the ids in a partition — enough to keep generated ids unique. */

@@ -62,6 +62,16 @@ export const config = {
     apiKey: process.env.ASSISTANT_API_KEY ?? '',
     model: process.env.ASSISTANT_MODEL ?? '',
   },
+
+  /** Repair-report notifications to volunteers. */
+  repairNotifications: {
+    /** webhook = Teams Workflows webhook; log = print only (default); none = off. */
+    provider: process.env.REPAIR_NOTIFIER || 'log',
+    /** Teams Workflows webhook URL. Contains a signature, so treat it as a secret. */
+    webhookUrl: process.env.REPAIR_WEBHOOK_URL || '',
+    /** Public base URL of the app, used to link to the repair queue from messages. */
+    appUrl: process.env.PUBLIC_APP_URL || '',
+  },
 } as const;
 
 export const isUsingDefaultSecrets =

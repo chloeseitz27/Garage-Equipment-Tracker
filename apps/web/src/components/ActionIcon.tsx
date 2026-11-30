@@ -1,4 +1,4 @@
-export function ActionIcon({ name }: { name: 'save' | 'delete' | 'edit' | 'add' | 'cancel' | 'refresh' | 'undo' | 'chevron' }): JSX.Element {
+export function ActionIcon({ name }: { name: 'save' | 'delete' | 'edit' | 'add' | 'cancel' | 'refresh' | 'undo' | 'chevron' | 'bell' }): JSX.Element {
   return (
     <svg
       className={`action-icon action-icon-${name}`}
@@ -37,6 +37,11 @@ export function ActionIcon({ name }: { name: 'save' | 'delete' | 'edit' | 'add' 
         <>
           <path d="m7 6-4 4 4 4" />
           <path d="M3 10h10a6 6 0 0 1 0 12h-3" />
+        </>
+      ) : name === 'bell' ? (
+        <>
+          <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9" />
+          <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
         </>
       ) : name === 'chevron' ? <path d="m9 5 7 7-7 7" /> :
         name === 'cancel' ? <path d="M6 6l12 12M18 6 6 18" /> : <path d="M12 5v14M5 12h14" />}

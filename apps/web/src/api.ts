@@ -2,12 +2,13 @@ import type {
   CreateLocationInput,
   CatalogResponse,
   Category,
-  CreateFlagInput,
   CreateItemInput,
-  Flag,
+  CreateRepairInput,
   Item,
   Location,
   RecommendResponse,
+  Repair,
+  UpdateRepairInput,
 } from '@garage/shared';
 
 /** An HTTP error response from the API; `status` distinguishes auth failures from outages. */
@@ -38,8 +39,15 @@ export const fetchCatalog = (): Promise<CatalogResponse> => request('/api/catalo
   signal: AbortSignal.timeout(10_000),
 });
 
-export const createFlag = (input: CreateFlagInput): Promise<unknown> =>
-  request('/api/flags', { method: 'POST', body: JSON.stringify(input) });
+/** Fired on `window` after this tab adds a repair or changes its status. */
+export const REPAIRS_CHANGED_EVENT = 'garage-inventory:repairs-changed';
+const announceRepairsChanged = <T,>(result: T): T => {
+  window.dispatchEvent(new window.Event(REPAIRS_CHANGED_EVENT));
+  return result;
+};
+
+export const createRepair = (input: CreateRepairInput): Promise<{ id: string }> =>
+  request<{ id: string }>('/api/repairs', { method: 'POST', body: JSON.stringify(input) }).then(announceRepairsChanged);
 
 export const recommend = (projectDescription: string, signal?: AbortSignal): Promise<RecommendResponse> =>
   request('/api/assistant/recommend', {
@@ -124,10 +132,10 @@ export const updateCategory = (category: Category): Promise<Category> =>
 export const deleteCategory = (id: string): Promise<void> =>
   request(`/api/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
-export const fetchFlags = (): Promise<Flag[]> => request('/api/flags');
+export const fetchRepairs = (): Promise<Repair[]> => request('/api/repairs');
 
-export const resolveFlag = (id: string, resolved: boolean): Promise<Flag> =>
-  request(`/api/flags/${encodeURIComponent(id)}`, {
+export const updateRepair = (id: string, update: UpdateRepairInput): Promise<Repair> =>
+  request<Repair>(`/api/repairs/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ resolved }),
-  });
+    body: JSON.stringify(update),
+  }).then(announceRepairsChanged);

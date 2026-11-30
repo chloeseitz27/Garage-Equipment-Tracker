@@ -1,4 +1,7 @@
-import type { Category, CreateItemInput, Flag, Item, Location } from '@garage/shared';
+import type { Category, CreateItemInput, Item, Location, Repair, UpdateRepairInput } from '@garage/shared';
+
+/** A repair update that breaks a rule, such as In progress without a name. */
+export class RepairUpdateError extends Error {}
 
 /**
  * Everything above this interface — routes, search, the assistant's grounding
@@ -28,7 +31,11 @@ export interface CatalogRepository {
   saveCategory(category: Category): Promise<void>;
   deleteCategory(id: string): Promise<void>;
 
-  getFlags(): Promise<Flag[]>;
-  addFlag(flag: Omit<Flag, 'id' | 'createdAt' | 'resolved'>): Promise<Flag>;
-  setFlagResolved(id: string, resolved: boolean): Promise<Flag | null>;
+  getRepairs(): Promise<Repair[]>;
+  addRepair(repair: Pick<Repair, 'itemId' | 'problem' | 'description' | 'hazard'>): Promise<Repair>;
+  /**
+   * Applies `applyRepairUpdate` to the stored repair. Returns null when it doesn't
+   * exist and throws RepairUpdateError when the update isn't allowed.
+   */
+  updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null>;
 }

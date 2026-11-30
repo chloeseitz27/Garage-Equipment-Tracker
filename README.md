@@ -11,7 +11,7 @@ one question quickly: *"Do we have X, and where exactly is it?"*
 
 ## Status
 
-The app has search, room-map browsing, item detail, anonymous flagging, the
+The app has search, room-map browsing, item detail, anonymous problem reports, the
 Project Assistant, and staff editing. The initial location catalog now reflects
 the supplied Common and Advanced Makerspace plans; items start empty for real
 inventory entry.
@@ -20,6 +20,7 @@ See [`docs/specs/`](docs/specs/):
 
 - [`product-spec.md`](docs/specs/product-spec.md) — problem, users, data model, scope
 - [`chatbot-spec.md`](docs/specs/chatbot-spec.md) — Project Assistant feature
+- [`ai-assistants-spec.md`](docs/specs/ai-assistants-spec.md) — agreed design for a Copilot Studio Teams agent and staff AI (not built)
 - [`technical-spec.md`](docs/specs/technical-spec.md) — stack, storage, API, grounding architecture
 
 ## Getting started
@@ -103,8 +104,8 @@ validator can't drift apart.
 
 `data/seed` holds two mapped rooms, 27 storage/station locations from the edited
 floor plans, and two staff-only storage rooms (31 location nodes total), plus 10 starter categories. The previous
-fictional inventory and room structure have been replaced; `items.json` and
-`flags.json` are empty. Tables and named stations are locations, not assertions
+fictional inventory and room structure have been replaced; `items.json` is
+empty. Tables and named stations are locations, not assertions
 that any particular tool or material is available.
 
 ## Maps
@@ -252,7 +253,7 @@ Its sections share one navigation bar with slim separators:
 | Items | Filter, create, and edit items; expand Bulk entry to add a whole shelf at once |
 | Locations | View room maps, select SVG shapes, and manage the location tree |
 | Categories | Rename, add, and delete the flat category list |
-| Flag queue | Work anonymous reports: jump to the item, fix it, resolve |
+| Repairs | Work every problem report (broken, can't find it, running low) from open to in progress to fixed |
 | Recycle bin | Retired items, restorable — nothing is ever destroyed |
 
 In **Locations**, each branch of the tree below the map starts collapsed.
@@ -455,12 +456,12 @@ Navigation uses real URLs and browser history:
 | `/manage/items/<id>/edit` | Edit an item |
 | `/manage/locations?room=loc-common-makerspace&location=loc-common-table-8` | Location tree and SVG shape editor for Table C |
 | `/manage/categories` | Categories |
-| `/manage/flags` | Flag queue |
+| `/manage/repairs` | Repair queue (`fixed=1` includes fixed reports); old `/manage/flags` links redirect here |
 | `/manage/recycle-bin` | Recycle bin |
 
 Grid filters are query parameters (`q`, repeated `kind`, `category`, `location`,
 and `state`); sorting uses `sort` and `order=asc|desc`. `bulk=1` expands inline
-Bulk entry, and `resolved=1` includes resolved flags. Back, Forward, and reload
+Bulk entry. Back, Forward, and reload
 restore these views. Typing in search replaces the current history entry rather
 than adding one per character.
 
@@ -499,7 +500,7 @@ Two backends behind one `CatalogRepository` interface, selected by `STORAGE`:
 | `json` (default) | Files under `data/runtime` | Local dev, no Azure needed |
 | `cosmos` | Azure Cosmos DB | Deployed |
 
-Cosmos uses a **single container partitioned on `/type`** (`item`/`location`/`category`/`flag`). One container at 400 RU/s fits the free tier's 1000 RU/s; four containers would need a 400 RU/s minimum each and blow past it.
+Cosmos uses a **single container partitioned on `/type`** (`item`/`location`/`category`/`repair`). One container at 400 RU/s fits the free tier's 1000 RU/s; a container per type would need a 400 RU/s minimum each and blow past it. Documents left in the retired `flag` partition are ignored.
 
 Records are stored as-is. `Item` is a discriminated union whose arms carry different required fields, so documents avoid the nullable-column-plus-CHECK dance a relational store would need. Referential integrity stays where it already was — `findCatalogProblems` plus the route guards — since Cosmos has no foreign keys.
 
@@ -556,6 +557,45 @@ Notes on the template:
 - **`cosmosLocation` is separate from `location`.** Cosmos capacity varies by region — East US returned `ServiceUnavailable` for a new account while East US 2 worked — and a resource group's location can't be changed after creation.
 
 Auth uses `DefaultAzureCredential` when `COSMOS_KEY` is empty — managed identity in Azure, your `az login` locally. Leave it empty.
+
+## Repair reports
+
+Anyone can choose **Report a problem** on an item's details and pick what's
+wrong: **Broken** or **Can't find it** for equipment, and **Can't find it** or
+**Running low** for consumables. Broken reports need a description and can be
+marked as a **safety hazard**; other details are optional. Every report
+notifies volunteers and appears in **Manage → Repairs**, where staff move it
+from open to in progress to fixed. Moving a repair to in progress requires a
+name in **Who's on it**; the name stays when it's fixed and clears if it's
+reopened. For signed-in staff, a bell in the header
+shows how many repairs aren't fixed yet and opens the queue. Reports never change the item; use
+**Edit item** to correct its location, status, or stock. This replaces the
+earlier "Not here", "Running low", and "Out" buttons and the Flag queue.
+
+Volunteers are notified in a Teams channel. Each report posts an Adaptive Card
+with the item, location, description, and a link to the repair queue; safety
+hazards are highlighted. To set it up:
+
+1. In Teams, open **Workflows** and create a flow from the **Send webhook alerts
+   to a channel** template, choosing the volunteer team and channel. This uses
+   the "When a Teams webhook request is received" trigger, which needs no
+   premium license.
+2. Copy the workflow's URL into `.env` as `REPAIR_WEBHOOK_URL`, and set
+   `REPAIR_NOTIFIER=webhook`. Set `PUBLIC_APP_URL` to add the repair-queue link.
+3. Restart the API.
+
+The workflow URL contains a signature that lets anyone holding it post to the
+channel, so treat it as a secret; the API never includes it in logs or errors.
+To also email the volunteer distribution group, add an email step to the same
+workflow.
+
+`REPAIR_NOTIFIER=log` (the default) prints each message to the API console
+instead of sending it, and `none` turns notifications off. Messages include the
+full location path, including staff-only locations, so only post them to a
+trusted channel.
+
+Reports are limited to 10 per IP every 10 minutes. The kiosk counts as one IP.
+A failed notification is logged but never loses the report.
 
 ## Item photos
 
@@ -624,7 +664,7 @@ Concurrent reads share one fetch of each collection. Item create/edit,
 bulk operations (including retire/restore), and location/category
 create/edit/delete immediately invalidate the complete server snapshot.
 Failed writes also invalidate because storage may have committed before a
-response was lost. Flags are not cached. All routes and assistant retrieval use
+response was lost. Repair reports are not cached. All routes and assistant retrieval use
 the same repository wrapper.
 
 The one-hour TTL assumes **one API server and catalog writes through it**.
@@ -665,7 +705,7 @@ Malformed saved data is reported and removed; blocked storage or quota failures
 are reported while network-backed use can continue in memory. Only public
 catalog data is persisted; private location data stays in memory only. Sign-out
 immediately redacts the view, clears assistant results, and notifies other tabs.
-Sign-in, focus, and reconnection re-check access. Sessions, searches, flags, and
+Sign-in, focus, and reconnection re-check access. Sessions, searches, reports, and
 assistant inputs/responses are not cached. Clearing this site's local storage clears its saved catalog.
 Clear it when switching the backend behind the same origin.
 

@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { formatLocationPath, resolveLocationMap, type FlagType, type Location } from '@garage/shared';
+import { formatLocationPath, resolveLocationMap, type Location } from '@garage/shared';
 
-import { createFlag } from '../api.js';
 import type { SearchRecord } from '../search.js';
 import { ActionIcon } from './ActionIcon.js';
 import { RoomMap } from './RoomMap.js';
 import { ItemPhoto } from './ItemPhoto.js';
+import { RepairReport } from './RepairReport.js';
 
 interface Props {
   record: SearchRecord;
@@ -17,17 +16,7 @@ interface Props {
 
 export function ItemDetail({ record, onClose, onEdit, locations = record.locationPath }: Props): JSX.Element {
   const { item, categoryNames, locationPath } = record;
-  const [flagged, setFlagged] = useState<string | null>(null);
   const mapped = resolveLocationMap(locations, item.locationId);
-
-  const flag = async (type: FlagType): Promise<void> => {
-    try {
-      await createFlag({ itemId: item.id, type });
-      setFlagged('Thanks — staff will take a look.');
-    } catch {
-      setFlagged('Could not send that report.');
-    }
-  };
 
   return (
     <article className="item-detail">
@@ -89,26 +78,9 @@ export function ItemDetail({ record, onClose, onEdit, locations = record.locatio
         <p className="muted small">Also called: {item.tags.join(', ')}</p>
       ) : null}
 
-      <div className="flags">
-        {flagged ? (
-          <p className="muted">{flagged}</p>
-        ) : (
-          <>
-            <button type="button" onClick={() => void flag('not-here')}>
-              Not here
-            </button>
-            {item.kind === 'consumable' ? (
-              <>
-                <button type="button" onClick={() => void flag('low')}>
-                  Running low
-                </button>
-                <button type="button" onClick={() => void flag('out')}>
-                  Out
-                </button>
-              </>
-            ) : null}
-          </>
-        )}
+      <div className="repair">
+        {/* Remount per item so a half-written report never carries over to another item. */}
+        <RepairReport key={item.id} itemId={item.id} itemName={item.name} kind={item.kind} />
       </div>
     </article>
   );

@@ -9,6 +9,7 @@ import { StaffPanel } from './components/StaffPanel.js';
 import { ItemDraftContext } from './components/UnsavedItemChanges.js';
 import { RoomMapsPage } from './components/RoomMapsPage.js';
 import { ActionIcon } from './components/ActionIcon.js';
+import { RepairBell } from './components/RepairBell.js';
 
 const SESSION_CHANGE_KEY = 'garage-inventory:session-change';
 
@@ -120,6 +121,7 @@ export function App({ development = import.meta.env?.DEV ?? false }: { developme
                   <ActionIcon name="refresh" />
                 </button>
               ) : null}
+              {staff ? <RepairBell /> : null}
               <StaffBar staff={staff} beforeSignOut={() =>
                 !dirtyItem || window.confirm('You have unsaved changes. Sign out and discard them?')
               } onChange={(signedIn) => {

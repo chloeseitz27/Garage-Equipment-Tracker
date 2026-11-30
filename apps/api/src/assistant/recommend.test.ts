@@ -5,7 +5,6 @@ import type {
   AssistantProvider,
   AssistantRecommendation,
   Category,
-  Flag,
   Item,
   Location,
 } from '@garage/shared';
@@ -64,7 +63,6 @@ const repository = {
   getItem: async (id: string) => items.find((item) => item.id === id) ?? null,
   getLocations: async () => locations,
   getCategories: async () => categories,
-  getFlags: async () => [] as Flag[],
 } as unknown as CatalogRepository;
 
 const providerReturning = (recommendation: AssistantRecommendation): AssistantProvider => ({

@@ -22,14 +22,12 @@ export const LOCATION_KINDS = ['room', 'station', 'desk', 'table', 'workbench', 
 export const SURFACE_KINDS = ['table', 'station', 'desk', 'workbench', 'cabinet'] as const;
 export const STORAGE_KINDS = ['drawer', 'bin', 'shelf'] as const;
 export const isStationKind = (kind: typeof LOCATION_KINDS[number]): boolean => kind === 'station' || kind === 'zone';
-export const FLAG_TYPES = ['not-here', 'low', 'out'] as const;
 
 export const itemKindSchema = z.enum(ITEM_KINDS);
 export const equipmentStatusSchema = z.enum(EQUIPMENT_STATUSES);
 export const stockLevelSchema = z.enum(STOCK_LEVELS);
 export const trainingLevelSchema = z.enum(TRAINING_LEVELS);
 export const locationKindSchema = z.enum(LOCATION_KINDS);
-export const flagTypeSchema = z.enum(FLAG_TYPES);
 
 const idSchema = z.string().min(1);
 
@@ -115,19 +113,85 @@ export const categorySchema = z.object({
   name: z.string().min(1),
 });
 
-export const flagSchema = z.object({
+/**
+ * Problem reports: anyone can report a broken item, one they can't find, or a
+ * consumable running low, and staff track each one to completion in the repair
+ * queue. Reports never change the item; staff decide what to change.
+ */
+export const REPAIR_STATUSES = ['open', 'in-progress', 'fixed'] as const;
+export const REPAIR_PROBLEMS = ['broken', 'missing', 'low'] as const;
+export const MAX_REPAIR_DESCRIPTION_LENGTH = 1000;
+export const MAX_REPAIR_ASSIGNEE_LENGTH = 80;
+export const repairStatusSchema = z.enum(REPAIR_STATUSES);
+export const repairProblemSchema = z.enum(REPAIR_PROBLEMS);
+
+/** Problems that can be reported for each kind of item. */
+export const REPAIR_PROBLEMS_BY_KIND = {
+  equipment: ['broken', 'missing'],
+  consumable: ['missing', 'low'],
+} as const satisfies Record<(typeof ITEM_KINDS)[number], ReadonlyArray<(typeof REPAIR_PROBLEMS)[number]>>;
+
+export const repairSchema = z.object({
   id: idSchema,
   itemId: idSchema,
-  type: flagTypeSchema,
+  /**
+   * Not named `type`: Cosmos uses `type` as the partition key on every document.
+   * Reports created before problem types existed were all broken-equipment reports.
+   */
+  problem: repairProblemSchema.default('broken'),
+  description: z.string().max(MAX_REPAIR_DESCRIPTION_LENGTH).default(''),
+  hazard: z.boolean(),
+  status: repairStatusSchema,
+  /** Who's working on it (in progress) or fixed it. Staff share a sign-in, so it's typed. */
+  assignee: z.string().max(MAX_REPAIR_ASSIGNEE_LENGTH).default(''),
   createdAt: z.string(),
-  resolved: z.boolean(),
+  updatedAt: z.string(),
 });
 
-/** Payload accepted from an anonymous client on POST /api/flags. */
-export const createFlagSchema = z.object({
+/**
+ * Payload accepted from an anonymous client on POST /api/repairs. Details are
+ * required only for broken items, and only broken items can be safety hazards.
+ */
+export const createRepairSchema = z.object({
   itemId: idSchema,
-  type: flagTypeSchema,
+  problem: repairProblemSchema,
+  description: z.string().trim()
+    .max(MAX_REPAIR_DESCRIPTION_LENGTH, `Keep the description under ${MAX_REPAIR_DESCRIPTION_LENGTH} characters`)
+    .default(''),
+  hazard: z.boolean().default(false),
+}).superRefine((report, ctx) => {
+  if (report.problem === 'broken' && !report.description) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['description'], message: 'Describe the problem' });
+  }
+  if (report.problem !== 'broken' && report.hazard) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['hazard'], message: 'Only broken items can be reported as safety hazards' });
+  }
 });
+
+export const updateRepairSchema = z.object({
+  status: repairStatusSchema.optional(),
+  assignee: z.string().trim()
+    .max(MAX_REPAIR_ASSIGNEE_LENGTH, `Keep the name under ${MAX_REPAIR_ASSIGNEE_LENGTH} characters`)
+    .optional(),
+}).refine((update) => update.status !== undefined || update.assignee !== undefined, 'Nothing to update');
+
+export const REPAIR_ASSIGNEE_REQUIRED = "Enter who's on it before moving a repair to In progress";
+
+/**
+ * The status and name a repair ends up with after a staff update. Moving back
+ * to Open clears the name; In progress always needs one; Fixed keeps it as
+ * the person who fixed it. Returns an error message when the update isn't allowed.
+ */
+export function applyRepairUpdate(
+  current: { status: (typeof REPAIR_STATUSES)[number]; assignee: string },
+  update: z.infer<typeof updateRepairSchema>,
+): { status: (typeof REPAIR_STATUSES)[number]; assignee: string } | { error: string } {
+  const status = update.status ?? current.status;
+  if (status === 'open') return { status, assignee: '' };
+  const assignee = update.assignee ?? current.assignee;
+  if (status === 'in-progress' && !assignee) return { error: REPAIR_ASSIGNEE_REQUIRED };
+  return { status, assignee };
+}
 
 /** Staff item writes. The server owns `id` on create (technical-spec.md §3.2). */
 export const createItemSchema = z.preprocess(
@@ -161,10 +225,6 @@ export const LOCATION_WRITE_BATCH_LIMIT = 100;
  */
 export const bulkCreateItemsSchema = z.object({
   items: z.array(createItemSchema).min(1).max(100),
-});
-
-export const resolveFlagSchema = z.object({
-  resolved: z.boolean(),
 });
 
 /**
@@ -209,4 +269,4 @@ export const recommendRequestSchema = z.object({
 export const itemsFileSchema = z.array(itemSchema);
 export const locationsFileSchema = z.array(locationSchema);
 export const categoriesFileSchema = z.array(categorySchema);
-export const flagsFileSchema = z.array(flagSchema);
+export const repairsFileSchema = z.array(repairSchema);
