@@ -595,11 +595,54 @@ free allowance.
    → Danger Zone → Change visibility. Container Apps pulls the image without
    credentials; the deploy script checks this first.
 3. **Deploy:** `.\scripts\deploy-infra.ps1 -SubscriptionId <your-sub-id>`. It
-   asks for a staff passphrase (8+ characters), generates the session secret,
+   checks resource provider states in one batch, starts missing registrations
+   without waiting on each individually, and waits up to 10 minutes for them
+   together before deploying.
+   It asks for a staff passphrase (8+ characters), generates the session secret,
    creates the app, and prints its URL. With `gh` signed in as a repo admin, it
    also sets the repository variables the Deploy workflow uses
    (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
-   `AZURE_RESOURCE_GROUP`, `AZURE_CONTAINER_APP`); otherwise it prints them.
+   `AZURE_RESOURCE_GROUP`, `AZURE_CONTAINER_APP`). It always prints the values
+   first, including when automatic GitHub setup fails.
+   GitHub setup attempts every variable, warns about any that fail, and
+   continues with the remaining setup instructions rather than stopping.
+
+Each infrastructure deployment prints a UTC-timestamped name such as
+`garage-infra-20261204T1711021234567Z`. Runs appear separately in the Azure
+portal under **Subscriptions > your subscription > Deployments**, rather than
+overwriting the default deployment history entry. Resource names stay the same
+on redeployment.
+
+#### Set GitHub Actions variables by hand
+
+Your Azure deployment account and GitHub account do **not** need to match.
+Sign in to Azure with `az login` using the account that owns the subscription,
+then skip all GitHub CLI setup:
+
+```powershell
+.\scripts\deploy-infra.ps1 -SubscriptionId <your-sub-id> -SkipGitHubSetup
+```
+
+In your browser, sign in to GitHub with an account that can manage this
+repository's Actions variables. Open **Settings > Secrets and variables >
+Actions > Variables > New repository variable** and copy each printed value:
+
+| Repository variable | Value |
+|---|---|
+| `AZURE_CLIENT_ID` | Client ID of `garage-deploy-identity`, printed by the script; not your personal Azure user ID |
+| `AZURE_TENANT_ID` | Azure tenant ID for the deployment subscription |
+| `AZURE_SUBSCRIPTION_ID` | Azure deployment subscription ID |
+| `AZURE_RESOURCE_GROUP` | Deployed resource group (`garage-inventory` by default) |
+| `AZURE_CONTAINER_APP` | Deployed container app (`garage-get-it`) |
+
+These are **repository variables**, not secrets or `production` environment
+variables. The workflow checks `AZURE_CLIENT_ID` before starting the deployment
+job, so an environment-only value cannot enable it. No Azure password, client
+secret, or GitHub CLI sign-in is needed for manual setup.
+
+If infrastructure deployed but automatic GitHub setup failed, use the values
+already printed; you do not need to redeploy. After saving the variables, run
+**Actions > Deploy > Run workflow** to deploy immediately.
 
 From then on, **every merge to `main` deploys itself** once CI passes. The
 workflow signs in as `garage-deploy-identity` through GitHub's OIDC token (no

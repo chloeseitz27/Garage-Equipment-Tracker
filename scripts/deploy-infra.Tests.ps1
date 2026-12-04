@@ -2,6 +2,10 @@ BeforeAll {
   $deployScript = Join-Path $PSScriptRoot 'deploy-infra.ps1'
   $azState = @{}
   $originalExitCode = $global:LASTEXITCODE
+  $requiredProviders = @(
+    'Microsoft.DocumentDB', 'Microsoft.Storage', 'Microsoft.Web', 'Microsoft.Insights',
+    'Microsoft.App', 'Microsoft.OperationalInsights', 'Microsoft.ManagedIdentity'
+  )
   # A non-GHCR image skips the public-image check; tests opt into it explicitly.
   $common = @{
     Image           = 'example.test/garage:1'
@@ -36,7 +40,17 @@ BeforeAll {
         $args | Should -Contain "https://management.azure.com$($azState.AppId)/listSecrets?api-version=2024-03-01"
         return ConvertTo-Json -InputObject @{ value = $azState.Secrets } -Depth 5
       }
-      'provider show' { return 'Registered' }
+      'provider list' {
+        $azState.ProviderListCount++
+        if ($azState.ProviderResponses.Count -gt 0) {
+          $index = [Math]::Min($azState.ProviderListCount - 1, $azState.ProviderResponses.Count - 1)
+          return ConvertTo-Json -InputObject $azState.ProviderResponses[$index] -Depth 5
+        }
+        return ConvertTo-Json -InputObject @($requiredProviders | ForEach-Object {
+          @{ namespace = $_; registrationState = 'Registered' }
+        })
+      }
+      'provider register' { return }
       'ad signed-in-user' { return 'test-principal' }
       'deployment sub' {
         $azState.DeploymentArguments = @($args)
@@ -53,6 +67,7 @@ BeforeAll {
   function gh {
     $azState.GitHubCalls.Add(@($args))
     $global:LASTEXITCODE = 0
+    if ($args[2] -in $azState.FailedGitHubVariables) { $global:LASTEXITCODE = 1 }
   }
 
   # Stands in for GHCR: the token request succeeds, the manifest exists only if public.
@@ -93,6 +108,8 @@ Describe 'Infrastructure deployment Cosmos location' {
     $azState.SecretParameters = $null
     $azState.GitHubCalls = [System.Collections.Generic.List[object]]::new()
     $azState.ImagePublic = $true
+    $azState.ProviderListCount = 0
+    $azState.ProviderResponses = @()
   }
 
   It 'reuses the existing account region without changing the resource group region' {
@@ -108,6 +125,23 @@ Describe 'Infrastructure deployment Cosmos location' {
 
     $azState.DeploymentArguments | Should -Contain 'what-if'
     $azState.DeploymentArguments | Should -Contain 'cosmosLocation=eastus2'
+  }
+
+  It 'names each deployment with a distinct UTC timestamp without changing resource parameters' {
+    $names = @(foreach ($run in 1..2) {
+      $output = & $deployScript @common -SubscriptionId test -SkipConfirm 6>&1 | Out-String
+
+      $nameIndex = [array]::IndexOf($azState.DeploymentArguments, '--name')
+      $nameIndex | Should -BeGreaterOrEqual 0
+      $name = $azState.DeploymentArguments[$nameIndex + 1]
+      $name | Should -Match '^garage-infra-\d{8}T\d{13}Z$'
+      $output | Should -Match ([regex]::Escape("Deployment: $name"))
+      $azState.DeploymentArguments | Should -Contain 'resourceGroupName=garage-inventory'
+      $azState.DeploymentArguments | Should -Contain 'cosmosLocation=eastus2'
+      $name
+    })
+
+    $names[0] | Should -Not -Be $names[1]
   }
 
   It 'accepts an explicit matching location and normalizes display names' {
@@ -197,6 +231,70 @@ Describe 'Infrastructure deployment Cosmos location' {
 
     $azState.DeploymentArguments.Count | Should -Be 0
   }
+
+  It 'checks already registered providers in one batch without registration or waiting' {
+    Mock Start-Sleep {}
+
+    & $deployScript @common -SubscriptionId test -SkipConfirm
+
+    $azState.ProviderListCount | Should -Be 1
+    @($azState.Calls | Where-Object { $_[0..1] -join ' ' -eq 'provider register' }).Count | Should -Be 0
+    Should -Invoke Start-Sleep -Times 0 -Exactly
+  }
+
+  It 'starts all needed registrations before polling and waits for every provider' {
+    Mock Start-Sleep {}
+    $initial = @($requiredProviders | ForEach-Object {
+      @{ namespace = $_; registrationState = 'NotRegistered' }
+    })
+    $initial[0].registrationState = 'Registering'
+    $partial = @($requiredProviders | ForEach-Object {
+      @{ namespace = $_; registrationState = 'Registered' }
+    })
+    $partial[0].registrationState = 'Registering'
+    $finished = @($requiredProviders | ForEach-Object {
+      @{ namespace = $_; registrationState = 'Registered' }
+    })
+    $azState.ProviderResponses = @($initial, $partial, $finished)
+
+    & $deployScript @common -SubscriptionId test -SkipConfirm
+
+    $calls = @($azState.Calls | Where-Object { $_[0] -eq 'provider' })
+    $calls.Count | Should -Be 9
+    $calls[0][1] | Should -Be 'list'
+    foreach ($index in 1..6) {
+      $calls[$index][1] | Should -Be 'register'
+      $calls[$index] | Should -Contain $requiredProviders[$index]
+      $calls[$index] | Should -Not -Contain '--wait'
+    }
+    $calls[7][1] | Should -Be 'list'
+    $calls[8][1] | Should -Be 'list'
+    Should -Invoke Start-Sleep -Times 2 -Exactly
+    $azState.DeploymentArguments | Should -Contain 'create'
+  }
+
+  It 'stops before deployment if provider <Operation> fails' -ForEach @(
+    @{ Operation = 'list' }
+    @{ Operation = 'register' }
+  ) {
+    $azState.ProviderResponses = @(,@($requiredProviders | ForEach-Object {
+      @{ namespace = $_; registrationState = 'NotRegistered' }
+    }))
+    $azState.FailedOperation = "provider $Operation"
+
+    { & $deployScript @common -SubscriptionId test -SkipConfirm } | Should -Throw 'Failed:*'
+
+    $azState.DeploymentArguments.Count | Should -Be 0
+  }
+
+  It 'rejects a missing provider state instead of proceeding with deployment' {
+    $azState.ProviderResponses = @(,@())
+
+    { & $deployScript @common -SubscriptionId test -SkipConfirm } |
+      Should -Throw '*Could not read registration state for Microsoft.DocumentDB*'
+
+    $azState.DeploymentArguments.Count | Should -Be 0
+  }
 }
 
 Describe 'Hosted app deployment' {
@@ -212,6 +310,9 @@ Describe 'Hosted app deployment' {
     $azState.AppId = ''
     $azState.Secrets = @()
     $azState.ImagePublic = $true
+    $azState.FailedGitHubVariables = @()
+    $azState.ProviderListCount = 0
+    $azState.ProviderResponses = @()
   }
 
   It 'generates a session secret and passes secrets only through a deleted parameters file' {
@@ -273,6 +374,40 @@ Describe 'Hosted app deployment' {
     $azState.ImagePublic = $true
     & $deployScript @arguments -SubscriptionId test -SkipConfirm
     $azState.DeploymentArguments | Should -Contain 'containerImage=ghcr.io/chloeseitz27/garage-equipment-tracker:latest'
+  }
+
+  It 'prints all repository variables without calling GitHub when setup is skipped' {
+    $output = (& $deployScript @common -SubscriptionId test -ResourceGroup custom-group -SkipConfirm 6>&1 | Out-String)
+
+    $azState.GitHubCalls.Count | Should -Be 0
+    $output | Should -Match 'Settings > Secrets and variables > Actions > Variables'
+    $output | Should -Match 'AZURE_CLIENT_ID=deploy-client'
+    $output | Should -Match 'AZURE_TENANT_ID=tenant-id'
+    $output | Should -Match 'AZURE_SUBSCRIPTION_ID=sub-id'
+    $output | Should -Match 'AZURE_RESOURCE_GROUP=custom-group'
+    $output | Should -Match 'AZURE_CONTAINER_APP=garage-get-it'
+  }
+
+  It 'continues with all variables and manual instructions when <Failure> fails' -ForEach @(
+    @{ Failure = 'the first variable'; FailedNames = @('AZURE_CLIENT_ID') }
+    @{ Failure = 'every variable'; FailedNames = @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_RESOURCE_GROUP', 'AZURE_CONTAINER_APP') }
+  ) {
+    $arguments = $common.Clone()
+    $arguments.Remove('SkipGitHubSetup')
+    $azState.FailedGitHubVariables = $FailedNames
+
+    $text = & $deployScript @arguments -SubscriptionId test -SkipConfirm 3>&1 6>&1 | Out-String
+
+    $text | Should -Match 'AZURE_CLIENT_ID=deploy-client'
+    $text | Should -Match 'AZURE_TENANT_ID=tenant-id'
+    $text | Should -Match 'AZURE_SUBSCRIPTION_ID=sub-id'
+    $text | Should -Match 'AZURE_RESOURCE_GROUP=garage-inventory'
+    $text | Should -Match 'AZURE_CONTAINER_APP=garage-get-it'
+    $azState.GitHubCalls.Count | Should -Be 5
+    $text | Should -Match ([regex]::Escape("Set these repository variables by hand using the values printed above: $($FailedNames -join ', ')."))
+    $text | Should -Match 'For local development against the same data'
+    $text | Should -Match 'PHOTO_BLOB_CONTAINER=item-photos'
+    $text | Should -Not -Match 'Merges to main now deploy automatically'
   }
 
   It 'sets the GitHub variables the Deploy workflow signs in with' {
