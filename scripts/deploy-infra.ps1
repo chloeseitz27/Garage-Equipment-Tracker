@@ -3,7 +3,8 @@
   Deploys Garage Inventory infrastructure and the hosted app from infra/main.bicep.
 
 .DESCRIPTION
-  Registers required resource providers, then runs an idempotent
+  Checks required resource providers in a batch and registers them concurrently,
+  then runs an idempotent
   subscription-scoped Bicep deployment: Cosmos, photo storage, and the app on
   Azure Container Apps with its managed identities. Safe to re-run: the Cosmos
   account recorded by a previous deployment keeps its existing location, and
@@ -14,8 +15,10 @@
   Apps secrets, and are handed to the deployment in a temporary parameters file
   rather than on the command line.
 
-  Afterwards, the script sets the GitHub repository variables the Deploy
-  workflow uses to roll out each merge to main.
+  Afterwards, the script prints the GitHub repository variables the Deploy
+  workflow uses to roll out each merge to main, then sets them with gh.
+  Pass -SkipGitHubSetup to copy the values into GitHub by hand instead;
+  no GitHub CLI or GitHub sign-in is needed on the Azure deployment machine.
 
   Note on error handling: PowerShell's $ErrorActionPreference does NOT apply to
   native commands like `az`. A failing az call sets $LASTEXITCODE but does not
@@ -30,6 +33,10 @@
 
 .EXAMPLE
   .\scripts\deploy-infra.ps1 -SubscriptionId <guid> -CosmosLocation eastus2
+
+.EXAMPLE
+  # Deploy with your Azure account, then enter the printed variables in GitHub.
+  .\scripts\deploy-infra.ps1 -SubscriptionId <guid> -SkipGitHubSetup
 
 .EXAMPLE
   # Change the passphrase or connect Teams on an existing deployment.
@@ -219,16 +226,47 @@ if (-not $WhatIf -and -not $SkipConfirm) {
 # A new subscription has almost no providers registered; Cosmos fails with
 # MissingSubscriptionRegistration without this. Registration is idempotent.
 Write-Host 'Ensuring resource providers are registered...'
-foreach ($ns in @(
+$requiredProviders = @(
   'Microsoft.DocumentDB', 'Microsoft.Storage', 'Microsoft.Web', 'Microsoft.Insights',
   'Microsoft.App', 'Microsoft.OperationalInsights', 'Microsoft.ManagedIdentity'
-)) {
-  $state = (Invoke-Az @('provider', 'show', '--namespace', $ns, '--query', 'registrationState', '-o', 'tsv') "read $ns") | Out-String
-  if ($state.Trim() -ne 'Registered') {
-    Write-Host "  registering $ns..."
-    Invoke-Az @('provider', 'register', '--namespace', $ns, '--wait') "register $ns" | Out-Null
+)
+$providerQuery = '[].{namespace:namespace,registrationState:registrationState}'
+$providers = (Invoke-Az @('provider', 'list', '--query', $providerQuery, '-o', 'json') 'read resource provider states') | ConvertFrom-Json
+$pendingProviders = @()
+foreach ($ns in $requiredProviders) {
+  $provider = $providers | Where-Object { $_.namespace -eq $ns }
+  if (-not $provider -or [string]::IsNullOrWhiteSpace($provider.registrationState)) {
+    throw "Could not read registration state for $ns."
   }
-  Write-Host "  $ns ok"
+  if ($provider.registrationState -eq 'Registered') {
+    Write-Host "  $ns ok"
+    continue
+  }
+  $pendingProviders += $ns
+  if ($provider.registrationState -ne 'Registering') {
+    Write-Host "  registering $ns..."
+    # Without --wait, Azure registers providers concurrently.
+    Invoke-Az @('provider', 'register', '--namespace', $ns, '-o', 'none') "register $ns" | Out-Null
+  }
+}
+$registrationDeadline = [DateTime]::UtcNow.AddMinutes(10)
+while ($pendingProviders.Count -gt 0) {
+  if ([DateTime]::UtcNow -ge $registrationDeadline) {
+    throw "Timed out waiting for resource provider registration: $($pendingProviders -join ', ')."
+  }
+  Write-Host "  Waiting for registration: $($pendingProviders -join ', ')..."
+  Start-Sleep -Seconds 5
+  $providers = (Invoke-Az @('provider', 'list', '--query', $providerQuery, '-o', 'json') 'read resource provider states') | ConvertFrom-Json
+  $pendingProviders = @(
+    foreach ($ns in $pendingProviders) {
+      $provider = $providers | Where-Object { $_.namespace -eq $ns }
+      if (-not $provider -or [string]::IsNullOrWhiteSpace($provider.registrationState)) {
+        throw "Could not read registration state for $ns."
+      }
+      if ($provider.registrationState -eq 'Registered') { Write-Host "  $ns ok" }
+      else { $ns }
+    }
+  )
 }
 
 $principalId = ((Invoke-Az @('ad', 'signed-in-user', 'show', '--query', 'id', '-o', 'tsv') 'read signed-in user') | Out-String).Trim()
@@ -266,7 +304,9 @@ try {
   }
 
   Write-Host "`nDeploying Cosmos to $CosmosLocation, photo storage to $Location, and the app to $AppLocation (first deployment takes several minutes)..."
-  $deployArgs = @('deployment', 'sub', 'create', '--location', $Location, '--template-file', $template, '--parameters') + $parameters + @('-o', 'json')
+  $deploymentName = "garage-infra-$([DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfffffff'Z'", [Globalization.CultureInfo]::InvariantCulture))"
+  Write-Host "Deployment: $deploymentName"
+  $deployArgs = @('deployment', 'sub', 'create', '--name', $deploymentName, '--location', $Location, '--template-file', $template, '--parameters') + $parameters + @('-o', 'json')
   $result = (Invoke-Az $deployArgs 'deploy infrastructure') | ConvertFrom-Json
 }
 finally {
@@ -288,17 +328,27 @@ $variables = [ordered]@{
   AZURE_RESOURCE_GROUP  = $ResourceGroup
   AZURE_CONTAINER_APP   = $out.appName.value
 }
+Write-Host "GitHub Actions repository variables for $GitHubRepository (Settings > Secrets and variables > Actions > Variables):"
+foreach ($name in $variables.Keys) { Write-Host "  $name=$($variables[$name])" }
 if ($SkipGitHubSetup -or -not (Get-Command gh -ErrorAction SilentlyContinue)) {
-  Write-Host "Set these repository variables in $GitHubRepository (Settings > Secrets and variables > Actions > Variables) so merges to main deploy:"
-  foreach ($name in $variables.Keys) { Write-Host "  $name=$($variables[$name])" }
+  Write-Host 'Set these variables by hand in GitHub so merges to main deploy. No GitHub CLI sign-in is required here.'
 }
 else {
   Write-Host "Setting GitHub Actions variables on $GitHubRepository..."
+  $failedVariables = @()
   foreach ($name in $variables.Keys) {
     & gh variable set $name --body "$($variables[$name])" --repo $GitHubRepository | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Failed: set GitHub variable $name" }
+    if ($LASTEXITCODE -ne 0) {
+      $failedVariables += $name
+      Write-Warning "Failed to set GitHub variable $name."
+    }
   }
-  Write-Host '  Merges to main now deploy automatically.'
+  if ($failedVariables.Count -gt 0) {
+    Write-Warning "Infrastructure is deployed, but GitHub setup is incomplete. Set these repository variables by hand using the values printed above: $($failedVariables -join ', '). Use -SkipGitHubSetup on future deployments to skip GitHub CLI setup."
+  }
+  else {
+    Write-Host '  Merges to main now deploy automatically.'
+  }
 }
 
 Write-Host ''
