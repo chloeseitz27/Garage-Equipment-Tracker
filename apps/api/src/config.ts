@@ -27,6 +27,15 @@ export const config = {
   port: Number(process.env.PORT ?? 3001),
   dataDir: process.env.DATA_DIR ?? join(repoRoot, 'data', 'runtime'),
   seedDir: process.env.SEED_DIR ?? join(repoRoot, 'data', 'seed'),
+  /** Built web app. Served from the same origin when present (the container image); Vite serves it in development. */
+  webDistDir: process.env.WEB_DIST_DIR ?? join(repoRoot, 'apps', 'web', 'dist'),
+  /**
+   * Reverse proxies in front of the API, e.g. 1 behind Azure Container Apps
+   * ingress. Without it, every visitor shares the proxy's IP for rate limiting.
+   */
+  trustProxy: Number(process.env.TRUST_PROXY ?? 0),
+  /** Mark the staff cookie Secure. Set when the app is only reachable over HTTPS. */
+  secureCookies: process.env.SECURE_COOKIES === 'true',
 
   photos: {
     storage: process.env.PHOTO_STORAGE ?? (process.env.STORAGE === 'cosmos' ? 'azure' : 'local'),
@@ -72,6 +81,14 @@ export const config = {
     /** Public base URL of the app, used to link to the repair queue from messages. */
     appUrl: process.env.PUBLIC_APP_URL || '',
   },
+
+  /**
+   * Hourly maintenance due checks. Exactly one process should run them per
+   * database: turn them off for local development against the hosted data, or a
+   * local check with REPAIR_NOTIFIER=log marks due tasks as posted and Teams
+   * never hears about them.
+   */
+  maintenanceChecks: process.env.MAINTENANCE_CHECKS !== 'off',
 } as const;
 
 export const isUsingDefaultSecrets =

@@ -12,7 +12,8 @@ one question quickly: *"Do we have X, and where exactly is it?"*
 ## Status
 
 The app has search, room-map browsing, item detail, anonymous problem reports,
-scheduled equipment maintenance, the Project Assistant, and staff editing. The initial location catalog now reflects
+scheduled equipment maintenance, the Project Assistant, and staff editing. It
+runs on Azure Container Apps and deploys from `main` (see [Hosting](#hosting)). The initial location catalog now reflects
 the supplied Common and Advanced Makerspace plans; items start empty for real
 inventory entry.
 
@@ -506,7 +507,7 @@ Cosmos uses a **single container partitioned on `/type`** (`item`/`location`/`ca
 
 Records are stored as-is. `Item` is a discriminated union whose arms carry different required fields, so documents avoid the nullable-column-plus-CHECK dance a relational store would need. Referential integrity stays where it already was — `findCatalogProblems` plus the route guards — since Cosmos has no foreign keys.
 
-To provision and load it:
+To provision Azure (Cosmos, photo storage, and the hosted app; see [Hosting](#hosting)):
 
 ```powershell
 # validate without changing anything
@@ -515,10 +516,11 @@ To provision and load it:
 # first deployment: choose a region with Cosmos capacity
 .\scripts\deploy-infra.ps1 -SubscriptionId <your-sub-id> -CosmosLocation eastus2
 
-# subsequent deployments reuse the existing account's region
+# subsequent deployments reuse the existing account's region and the app's secrets
 .\scripts\deploy-infra.ps1 -SubscriptionId <your-sub-id>
 
-# add the printed COSMOS_* and PHOTO_* values to .env, then
+# to develop locally against the same data, add the printed values to .env, then
+# load the seed data into a new, empty database
 npm run seed:cosmos
 ```
 
@@ -526,9 +528,11 @@ Infrastructure lives in [`infra/`](infra/) as Bicep, deployed at subscription sc
 
 ```
 infra/
-  main.bicep            Resource group + module wiring
-  modules/cosmos.bicep  Account, database, container, data-plane role
-  modules/photos.bicep Private Blob container and data access role
+  main.bicep                Resource group + module wiring
+  modules/cosmos.bicep      Account, database, container, data-plane roles
+  modules/photos.bicep      Private Blob container and data access roles
+  modules/identities.bicep  App and GitHub-deploy managed identities
+  modules/app.bicep         Log Analytics, Container Apps environment, the app
 ```
 
 The photo Storage account name uses an 11-character prefix and ARM's
@@ -559,6 +563,89 @@ Notes on the template:
 - **`cosmosLocation` is separate from `location`.** Cosmos capacity varies by region — East US returned `ServiceUnavailable` for a new account while East US 2 worked — and a resource group's location can't be changed after creation.
 
 Auth uses `DefaultAzureCredential` when `COSMOS_KEY` is empty — managed identity in Azure, your `az login` locally. Leave it empty.
+
+## Hosting
+
+The app runs on **Azure Container Apps** as one container that serves both the
+API and the built web app from the same address. The kiosk is a browser pointed
+at that address; without internet it can still browse its saved catalog, but
+reports and edits need a connection.
+
+| Piece | Choice |
+|---|---|
+| Image | `ghcr.io/chloeseitz27/garage-equipment-tracker`, built by the Deploy workflow; public, like the repo |
+| App | `garage-get-it` in East US 2, always exactly 1 replica (0.25 vCPU, 0.5 GiB) |
+| Address | The default `https://garage-get-it.<environment>.eastus2.azurecontainerapps.io`; a custom domain can come later |
+| Data access | Managed identity `garage-app-identity`, with Cosmos data access and blob access to the photo container; no keys |
+| Secrets | Session secret (generated), staff passphrase, optional Teams webhook URL, stored as Container Apps secrets |
+| Logs | Log Analytics workspace `garage-logs`, 30-day retention |
+
+One replica is deliberate: the API runs the hourly maintenance check and its
+rate limits in-process, so a second replica would duplicate both. Expect roughly
+$5–15 a month for the always-on replica, plus a few dollars for logs beyond the
+free allowance.
+
+### First deployment
+
+1. **Build the image.** Merging to `main` runs CI, then the Deploy workflow,
+   which pushes `ghcr.io/chloeseitz27/garage-equipment-tracker:<commit>` and
+   `:latest`. (Or run it by hand: `gh workflow run deploy.yml`.)
+2. **Make the package public**, once, at
+   [package settings](https://github.com/users/chloeseitz27/packages/container/garage-equipment-tracker/settings)
+   → Danger Zone → Change visibility. Container Apps pulls the image without
+   credentials; the deploy script checks this first.
+3. **Deploy:** `.\scripts\deploy-infra.ps1 -SubscriptionId <your-sub-id>`. It
+   asks for a staff passphrase (8+ characters), generates the session secret,
+   creates the app, and prints its URL. With `gh` signed in as a repo admin, it
+   also sets the repository variables the Deploy workflow uses
+   (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
+   `AZURE_RESOURCE_GROUP`, `AZURE_CONTAINER_APP`); otherwise it prints them.
+
+From then on, **every merge to `main` deploys itself** once CI passes. The
+workflow signs in as `garage-deploy-identity` through GitHub's OIDC token (no
+stored password), which is trusted only for this repository's `production`
+environment and can change only the container app. It rolls the app to the
+commit's image and waits for the new revision to report healthy.
+
+### Changing settings
+
+Rerunning the deploy script reuses the existing secrets, so staff stay signed in.
+Pass new values to change them:
+
+```powershell
+# change the staff passphrase
+.\scripts\deploy-infra.ps1 -SubscriptionId <id> -StaffPassphrase (Read-Host -AsSecureString)
+
+# post repair and maintenance messages to Teams (see Repair reports)
+.\scripts\deploy-infra.ps1 -SubscriptionId <id> -RepairWebhookUrl (Read-Host -AsSecureString)
+```
+
+Secrets reach the deployment through a temporary parameters file that is deleted
+immediately, never on the command line.
+
+### Rolling back and troubleshooting
+
+```powershell
+# roll back to an earlier commit's image
+az containerapp update -n garage-get-it -g garage-inventory --image ghcr.io/chloeseitz27/garage-equipment-tracker:<commit-sha>
+
+# live logs
+az containerapp logs show -n garage-get-it -g garage-inventory --follow
+```
+
+### Local development against the hosted data
+
+Pointing a local `.env` at the same Cosmos account works, but set
+`MAINTENANCE_CHECKS=off`. Only one process per database should run the due
+checks; a local one (with `REPAIR_NOTIFIER=log`) would mark due tasks as posted
+and Teams would never hear about them.
+
+### Running the image locally
+
+```powershell
+docker build -t garage-get-it .
+docker run -p 3001:3001 garage-get-it   # JSON storage seeded from data/seed; open http://localhost:3001
+```
 
 ## Repair reports
 

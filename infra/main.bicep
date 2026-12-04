@@ -1,10 +1,11 @@
 /*
-  Garage Inventory infrastructure.
+  Garage Inventory infrastructure: Cosmos, photo storage, and the hosted app on
+  Azure Container Apps with its managed identities.
 
   Subscription-scoped so it owns the resource group too, making the whole
-  deployment reproducible from nothing:
-
-    az deployment sub create --location eastus --template-file infra/main.bicep --parameters infra/main.bicepparam
+  deployment reproducible from nothing. Deploy with scripts/deploy-infra.ps1,
+  which supplies the secrets (generating the session secret and reusing
+  existing ones on redeploys).
 
   Idempotent — re-running reconciles rather than duplicating.
 */
@@ -32,6 +33,27 @@ param principalId string = ''
 @description('Set false if the subscription has already used its one free-tier Cosmos account.')
 param enableFreeTier bool = true
 
+@description('Region for the hosted app, its identities, and its logs.')
+param appLocation string = 'eastus2'
+
+@description('Public container image for the app. GitHub Actions rolls out new tags after this.')
+param containerImage string = 'ghcr.io/chloeseitz27/garage-equipment-tracker:latest'
+
+@description('GitHub repository (owner/name) whose production environment may deploy the app.')
+param githubRepository string = 'chloeseitz27/Garage-Equipment-Tracker'
+
+@description('Signs staff session cookies. The deploy script generates it once and then reuses it.')
+@secure()
+param sessionSecret string
+
+@description('Shared staff passphrase. Defaults never reach Azure: the deploy script requires one.')
+@secure()
+param staffPassphrase string
+
+@description('Teams Workflows webhook URL for repair and maintenance posts. Empty logs them instead.')
+@secure()
+param repairWebhookUrl string = ''
+
 /*
   Cosmos account names are globally unique. Deriving from the subscription and
   group keeps redeploys stable — a random suffix would orphan the old account
@@ -44,6 +66,15 @@ resource rg 'Microsoft.Resources/resourceGroups@2021-04-01' = {
   location: location
 }
 
+module identities 'modules/identities.bicep' = {
+  name: 'identities'
+  scope: rg
+  params: {
+    location: appLocation
+    githubRepository: githubRepository
+  }
+}
+
 module cosmos 'modules/cosmos.bicep' = {
   name: 'cosmos'
   scope: rg
@@ -51,6 +82,7 @@ module cosmos 'modules/cosmos.bicep' = {
     location: cosmosLocation
     accountName: cosmosAccountName
     principalId: principalId
+    appPrincipalId: identities.outputs.appPrincipalId
     enableFreeTier: enableFreeTier
   }
 }
@@ -62,10 +94,34 @@ module photos 'modules/photos.bicep' = {
     location: location
     accountName: 'garagephoto${uniqueString(subscription().subscriptionId, resourceGroupName)}'
     principalId: principalId
+    appPrincipalId: identities.outputs.appPrincipalId
+  }
+}
+
+module app 'modules/app.bicep' = {
+  name: 'app'
+  scope: rg
+  params: {
+    location: appLocation
+    image: containerImage
+    appIdentityId: identities.outputs.appIdentityId
+    appClientId: identities.outputs.appClientId
+    deployPrincipalId: identities.outputs.deployPrincipalId
+    cosmosEndpoint: cosmos.outputs.endpoint
+    cosmosDatabase: cosmos.outputs.databaseName
+    cosmosContainer: cosmos.outputs.containerName
+    photoBlobEndpoint: photos.outputs.endpoint
+    photoBlobContainer: photos.outputs.containerName
+    sessionSecret: sessionSecret
+    staffPassphrase: staffPassphrase
+    repairWebhookUrl: repairWebhookUrl
   }
 }
 
 output resourceGroupName string = rg.name
+output appName string = app.outputs.name
+output appUrl string = app.outputs.url
+output deployClientId string = identities.outputs.deployClientId
 output photoBlobEndpoint string = photos.outputs.endpoint
 output photoBlobContainer string = photos.outputs.containerName
 output cosmosAccountName string = cosmos.outputs.accountName
