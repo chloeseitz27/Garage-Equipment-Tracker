@@ -257,7 +257,7 @@ Its sections share one navigation bar with slim separators:
 | Repairs | Work every problem report (broken, can't find it, running low) and due maintenance from open to in progress to fixed or done |
 | Maintenance | Every equipment maintenance schedule, soonest due first, with who did each task and their notes |
 | Recycle bin | Retired items, restorable — nothing is ever destroyed |
-
+| Settings | App-wide switches. **AI features** turns Ask and the Project Assistant on or off for everyone; when off, the home page is search-only and `/api/assistant/recommend` returns 403 |
 In **Locations**, each branch of the tree below the map starts collapsed.
 Use its chevron to expand or collapse children; collapsing keeps any draft edit.
 Rename/move, delete, save, cancel, and add use icons with tooltips and accessible
@@ -461,6 +461,7 @@ Navigation uses real URLs and browser history:
 | `/manage/repairs` | Repair queue (`fixed=1` includes fixed and done entries); old `/manage/flags` links redirect here |
 | `/manage/maintenance` | Maintenance schedules and history |
 | `/manage/recycle-bin` | Recycle bin |
+| `/manage/settings` | App-wide settings, including the AI features toggle |
 
 Grid filters are query parameters (`q`, repeated `kind`, `category`, `location`,
 and `state`); sorting uses `sort` and `order=asc|desc`. `bulk=1` expands inline

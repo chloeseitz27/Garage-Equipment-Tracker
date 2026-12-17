@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type {
+  appSettingsSchema,
   categorySchema,
   consumableSchema,
   createItemSchema,
@@ -41,6 +42,7 @@ export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type CreateLocationInput = z.infer<typeof createLocationSchema>;
 export type CreateRepairInput = z.infer<typeof createRepairSchema>;
 export type UpdateRepairInput = z.infer<typeof updateRepairSchema>;
+export type AppSettings = z.infer<typeof appSettingsSchema>;
 
 /** Everything the kiosk needs in one payload (technical-spec.md §5, §7). */
 export interface CatalogResponse {

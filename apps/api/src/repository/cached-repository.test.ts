@@ -47,6 +47,8 @@ function setup() {
     addRepair: async () => repair,
     updateRepair: async (_id, update) => ({ ...repair, ...update }),
     setRepairNotifiedAt: async () => {},
+    getSettings: async () => ({ aiEnabled: true }),
+    saveSettings: () => write('saveSettings', undefined),
   };
   return { repository, state };
 }

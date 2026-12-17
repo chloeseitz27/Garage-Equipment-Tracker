@@ -16,6 +16,12 @@ export function assistantRoutes(
     '/recommend',
     rateLimit({ windowMs: 60_000, max: 10 }),
     asyncHandler(async (req, res) => {
+      // Checked server-side too: hiding Ask in the UI is not enough when AI is off.
+      if (!(await repository.getSettings()).aiEnabled) {
+        res.status(403).json({ error: 'AI features are turned off.' });
+        return;
+      }
+
       const parsed = recommendRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid request', details: parsed.error.issues });

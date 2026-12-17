@@ -352,6 +352,23 @@ test('a sign-out in another tab revokes private viewing even when its session re
   assert.doesNotMatch(host.textContent ?? '', /Storage Closet|Hidden Shelf/);
 });
 
+test('turning AI features off hides Ask and ignores an ask-mode link', async () => {
+  let aiEnabled = false;
+  const original = globalThis.fetch;
+  globalThis.fetch = (url, options) => url === '/api/settings'
+    ? Promise.resolve(Response.json({ aiEnabled }))
+    : original(url, options);
+  await render('/?q=birdhouse&mode=ask');
+  assert.ok(![...host.querySelectorAll('button')].some((node) => node.textContent?.trim() === 'Ask'));
+  assert.equal(host.querySelector('.assistant'), null);
+  assert.equal(host.querySelector('nav[aria-label="Main navigation"] a')?.textContent, 'Search');
+
+  aiEnabled = true;
+  await event('focus');
+  assert.ok(button('Ask'));
+  assert.equal(host.querySelector('nav[aria-label="Main navigation"] a')?.textContent, 'Search & ask');
+});
+
 test('sign-out clears staff assistant results instead of leaving their private location paths visible', async () => {
   restrictCatalog();
   let staff = true;

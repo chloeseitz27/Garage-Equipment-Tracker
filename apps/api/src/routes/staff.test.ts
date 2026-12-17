@@ -124,6 +124,8 @@ const makeRepository = (): CatalogRepository => {
     addRepair: async () => { throw new Error('Repair reports are tested in repairs.test.ts'); },
     updateRepair: async () => null,
     setRepairNotifiedAt: async () => {},
+    getSettings: async () => ({ aiEnabled: true }),
+    saveSettings: async () => {},
   };
 };
 

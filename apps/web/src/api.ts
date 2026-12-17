@@ -1,4 +1,5 @@
 import type {
+  AppSettings,
   CreateLocationInput,
   CatalogResponse,
   Category,
@@ -57,6 +58,14 @@ export const recommend = (projectDescription: string, signal?: AbortSignal): Pro
   });
 
 export const getSession = (): Promise<{ staff: boolean }> => request('/api/auth/session');
+
+export const fetchSettings = (): Promise<AppSettings> => request('/api/settings', {
+  cache: 'no-store',
+  signal: AbortSignal.timeout(10_000),
+});
+
+export const updateSettings = (settings: AppSettings): Promise<AppSettings> =>
+  request('/api/settings', { method: 'PUT', body: JSON.stringify(settings) });
 
 export const login = (passphrase: string): Promise<{ staff: boolean }> =>
   request('/api/auth/login', { method: 'POST', body: JSON.stringify({ passphrase }), signal: AbortSignal.timeout(10_000) });

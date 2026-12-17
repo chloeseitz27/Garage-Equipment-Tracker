@@ -337,6 +337,18 @@ export const recommendRequestSchema = z.object({
   projectDescription: z.string().min(1).max(1000),
 });
 
+/**
+ * App-wide settings staff can change at runtime. Missing fields fall back to
+ * their defaults, so stores written before a setting existed still load.
+ */
+export const appSettingsSchema = z.object({
+  /** AI features on the web pages, such as the Project Assistant's Ask. */
+  aiEnabled: z.boolean().default(true),
+});
+export const updateAppSettingsSchema = z.object({
+  aiEnabled: z.boolean(),
+}).strict();
+
 /** Shape of each JSON file under data/ — one array per file, easy to diff by hand. */
 export const itemsFileSchema = z.array(itemSchema);
 export const locationsFileSchema = z.array(locationSchema);

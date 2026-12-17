@@ -10,13 +10,15 @@ import { buildRecords, createSearchIndex } from '../search.js';
 interface Props {
   catalog: CatalogResponse;
   staff: boolean;
+  /** When false, Ask and the Project Assistant are hidden and only search remains. */
+  aiEnabled: boolean;
 }
 
-export function DiscoveryView({ catalog, staff }: Props): JSX.Element {
+export function DiscoveryView({ catalog, staff, aiEnabled }: Props): JSX.Element {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const query = params.get('q') ?? '';
-  const assistant = params.get('mode') === 'ask' && Boolean(query.trim());
+  const assistant = aiEnabled && params.get('mode') === 'ask' && Boolean(query.trim());
   const categoryId = params.get('category');
   const selectedId = params.get('item');
   const searchInput = useRef<HTMLInputElement>(null);
@@ -85,7 +87,7 @@ export function DiscoveryView({ catalog, staff }: Props): JSX.Element {
   };
 
   const ask = async (text: string): Promise<void> => {
-    if (!text.trim() || busy) return;
+    if (!aiEnabled || !text.trim() || busy) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -115,7 +117,7 @@ export function DiscoveryView({ catalog, staff }: Props): JSX.Element {
 
   return (
     <main className="discovery">
-      <form className="discovery-form" aria-label="Search or ask" onSubmit={(event) => {
+      <form className="discovery-form" aria-label={aiEnabled ? 'Search or ask' : 'Search'} onSubmit={(event) => {
         event.preventDefault();
         showSearch();
       }}>
@@ -126,23 +128,27 @@ export function DiscoveryView({ catalog, staff }: Props): JSX.Element {
             ref={searchInput}
             className="search"
             type="search"
-            aria-label="Search inventory or describe a project"
+            aria-label={aiEnabled ? 'Search inventory or describe a project' : 'Search inventory'}
             aria-describedby="discovery-help"
             value={query}
-            placeholder="Find a tool, material, or describe your project..."
+            placeholder={aiEnabled ? 'Find a tool, material, or describe your project...' : 'Find a tool or material...'}
             onChange={(event) => changeQuery(event.target.value)}
             maxLength={1000}
             autoComplete="off"
           />
           <div className="discovery-actions">
             <button type="submit" aria-pressed={!assistant}>Search</button>
-            <button type="button" aria-pressed={assistant} disabled={busy || !query.trim()} onClick={() => void ask(query)}>
-              {busy ? 'Thinking...' : 'Ask'}
-            </button>
+            {aiEnabled ? (
+              <button type="button" aria-pressed={assistant} disabled={busy || !query.trim()} onClick={() => void ask(query)}>
+                {busy ? 'Thinking...' : 'Ask'}
+              </button>
+            ) : null}
           </div>
         </div>
         <p id="discovery-help" className="muted">
-          Search the inventory, or choose Ask for project suggestions. Enter searches.
+          {aiEnabled
+            ? 'Search the inventory, or choose Ask for project suggestions. Enter searches.'
+            : 'Search the inventory. Results update as you type.'}
         </p>
       </form>
       <div className={`columns discovery-results${selectedId ? '' : ' without-detail'}`}>
@@ -183,7 +189,7 @@ export function DiscoveryView({ catalog, staff }: Props): JSX.Element {
             <div>
               <h2>Item not found</h2>
               <p>This item is not in the active catalog.</p>
-              <Link to={{ pathname: '/', search: resultsParams.toString() }}>Return to search &amp; ask</Link>
+              <Link to={{ pathname: '/', search: resultsParams.toString() }}>{aiEnabled ? 'Return to search & ask' : 'Return to search'}</Link>
             </div>
           )}
         </aside> : null}
