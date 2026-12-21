@@ -457,7 +457,7 @@ test('storage creation keeps only the controls, without the code hint or surroun
   const typeSelect = host.querySelector<HTMLSelectElement>('[aria-label="New location type"]');
   assert.ok(typeSelect);
   assert.equal(typeSelect.value, '');
-  assert.deepEqual([...typeSelect.options].slice(1).map((option) => option.textContent), ['Drawer', 'Bin', 'Shelf']);
+  assert.deepEqual([...typeSelect.options].slice(1).map((option) => option.textContent), ['Drawer', 'Bin', 'Shelf', 'Ground']);
   assert.equal(host.querySelector('input[aria-label="New location name"]'), null);
   const form = host.querySelector<HTMLElement>('[aria-label="New child location"]');
   assert.ok(form);
@@ -1175,7 +1175,7 @@ const openFilter = async (label: string): Promise<HTMLDivElement> => {
   return panel;
 };
 const panelButton = (panel: HTMLElement, text: string): HTMLButtonElement => {
-  const result = [...panel.querySelectorAll('button')].find((node) => node.textContent === text);
+  const result = [...panel.querySelectorAll('button')].find((node) => (node.getAttribute('aria-label') ?? node.textContent) === text);
   assert.ok(result, `Missing panel button ${text}`);
   return result;
 };
@@ -2443,7 +2443,7 @@ const mapLocations: Location[] = [
   { id: 'common', name: 'Common Makerspace', kind: 'room', parentId: null, mapId: 'common' },
   { id: 'advanced', name: 'Advanced Makerspace', kind: 'room', parentId: null, mapId: 'advanced' },
   { id: 'table-a', name: 'Table A', kind: 'table', parentId: 'common' },
-  { id: 'bin-a', name: 'Bin A', kind: 'bin', parentId: 'table-a' },
+  { id: 'bin-a', name: 'Bin 1', kind: 'bin', parentId: 'table-a' },
   { id: 'table-3', name: 'Table 3', kind: 'table', parentId: 'advanced' },
 ];
 const shapeLocations: Location[] = [...mapLocations,
@@ -2544,7 +2544,7 @@ test('location search returns the room tabs to the chosen location, including re
     item: mappedCatalog.items[0]!, categories, locations: mapLocations, onSaved: () => {}, onCancel: () => {},
   }));
   await click(button('Advanced Makerspace'));
-  await choose(combobox('Location'), 'bin a');
+  await choose(combobox('Location'), 'bin 1');
   assert.equal(button('Common Makerspace').getAttribute('aria-pressed'), 'true');
   assert.equal(host.querySelector('.editor-location .map-region.selected')?.getAttribute('data-location-id'), 'table-a');
   assert.equal(unloadIsBlocked(), false);
@@ -2601,7 +2601,7 @@ test('the right-hand location panel cannot change the snapshot while saving', as
   const shape = panel?.querySelector<SVGElement>('.map-region[data-location-id="table-a"]');
   assert.ok(shape);
   await clickShape(shape);
-  assert.equal(combobox('Location').value, 'Common Makerspace → Table A → Bin A');
+  assert.equal(combobox('Location').value, 'Common Makerspace → Table A → Bin 1');
   await act(async () => {
     release(jsonResponse(mappedCatalog.items[0]));
     await pending;
@@ -2622,7 +2622,7 @@ test('map selection opens at the current room and chooses a shape without submit
   assert.equal(pickerShape('Table A').getAttribute('aria-pressed'), 'true');
   assert.match(mapDialog().textContent ?? '', /Map location inherited from Table A/);
   await click(panelButton(mapDialog(), 'Advanced Makerspace'));
-  assert.match(combobox('Location').value, /Bin A$/);
+  assert.match(combobox('Location').value, /Bin 1$/);
   await clickShape(pickerShape('Table 3'));
   assert.equal(combobox('Location').value, 'Advanced Makerspace → Table 3');
   assert.equal(document.querySelector('.location-map-dialog'), null);
@@ -2653,7 +2653,7 @@ test('closing or cancelling the map preserves the location, and search remains a
   await click(panelButton(mapDialog(), 'Use search instead'));
   assert.equal(document.activeElement, combobox('Location'));
   assert.equal(combobox('Location').getAttribute('aria-expanded'), 'true');
-  await choose(combobox('Location'), 'bin a');
+  await choose(combobox('Location'), 'bin 1');
   assert.equal(combobox('Location').value, initial);
   assert.equal(writes.length, 0);
 });
@@ -2686,7 +2686,7 @@ test('empty maps and failed images explicitly offer search without changing the 
   assert.match(mapDialog().querySelector('[role="alert"]')?.textContent ?? '', /Could not load the floor plan/);
   assert.equal(mapDialog().querySelector('.map-region'), null);
   await click(panelButton(mapDialog(), 'Use search instead'));
-  assert.match(combobox('Location').value, /Bin A$/);
+  assert.match(combobox('Location').value, /Bin 1$/);
 });
 
 test('map choices honor exclusions, hide excluded shapes, and retain complete ancestor paths', async () => {
@@ -2696,7 +2696,7 @@ test('map choices honor exclusions, hide excluded shapes, and retain complete an
     onSelect: (id: string | null) => { chosen = id; },
   }));
   await click(button('Location: choose on map'));
-  assert.match(mapDialog().textContent ?? '', /Common Makerspace → Table A → Bin A/);
+  assert.match(mapDialog().textContent ?? '', /Common Makerspace → Table A → Bin 1/);
   assert.equal(mapDialog().querySelector('.map-region'), null);
   await click(panelButton(mapDialog(), 'Choose entire room: Common Makerspace'));
   assert.equal(chosen, 'common');
@@ -2843,7 +2843,7 @@ test('editing storage inherits its parent mapping without a placement map or sha
   await render(createElement(LocationManager, { locations: mapLocations, items: [], onChanged: () => {} }));
   await click(button('Expand Common Makerspace'));
   await click(button('Expand Table A'));
-  await click(button('Rename or move Bin A'));
+  await click(button('Rename or move Bin 1'));
   assert.equal(host.querySelector('.location-editor .room-map'), null);
   assert.equal(button('Save').disabled, false);
   await click(button('Save'));
@@ -2906,11 +2906,12 @@ test('selection breadcrumbs navigate ancestors with unsaved-change protection an
   const breadcrumbs = host.querySelector('nav[aria-label="Location breadcrumbs"]');
   assert.ok(breadcrumbs);
   assert.match(breadcrumbs.textContent ?? '', /Common Makerspace.*Table A/);
-  assert.equal(host.querySelector('input[aria-label="Location name"]'), null);
-  assert.equal(host.querySelector('.location-selection-title output')?.textContent, 'Bin 1');
+  // Storage titles are editable names; a default name shows as the placeholder and follows the type.
+  assert.equal(mapLocationName().value, '');
+  assert.equal(mapLocationName().placeholder, 'Bin 1');
   assert.equal(host.querySelector('.location-fields output'), null);
   await selectLocationType('drawer', true);
-  assert.equal(host.querySelector('.location-selection-title output')?.textContent, 'Drawer 1');
+  assert.equal(mapLocationName().placeholder, 'Drawer 1');
   const parent = breadcrumbs.querySelector('button');
   assert.ok(parent);
   await click(parent);
@@ -3324,9 +3325,10 @@ const mapLocationName = (): HTMLInputElement => {
   return input;
 };
 const mapStorageName = (): string => {
-  const output = host.querySelector<HTMLOutputElement>('.location-map-editor output[aria-label="Location name"]');
-  assert.ok(output, 'Storage location name must be displayed, not editable');
-  return output.value;
+  // Storage names are editable; a default name shows as the placeholder.
+  const input = host.querySelector<HTMLInputElement>('.location-map-editor input[aria-label="Location name"]');
+  assert.ok(input, 'Storage location name must be editable');
+  return input.value || input.placeholder;
 };
 
 const chooseShapeLocation = async (id: string): Promise<void> => {

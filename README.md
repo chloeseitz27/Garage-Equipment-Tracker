@@ -296,14 +296,18 @@ editable name. **Stations such as Roland or Laser do not have letter codes**
 and do not consume letters from the available pool. Existing table letters are
 preserved; new codes fill unused letters, then continue with AA, AB, and so on.
 
-Drawers, bins, and shelves are terminal: they cannot contain other locations,
-and neither the tree nor selection panel offers a child-creation button for them.
+Drawers, bins, shelves, and **ground** are storage locations under a table,
+desk, workbench, cabinet, or station. Use **Ground** for things kept on the
+floor at that spot (for example, under Table J). Storage is terminal: it cannot contain other locations,
+and neither the tree nor selection panel offers a child-creation button for it.
 They share one number sequence across their enclosing table/station.
 **Desk A → Drawer 3** is **A3**,
 and a bin elsewhere under Desk A cannot also use 3. Codes appear in the tree,
-child lists, location paths, search, and item details. Storage names are
-generated on both create and edit; submitting a custom name or number does not
-override the server assignment. Same-table moves retain their number; moving
+child lists, location paths, search, and item details. Storage locations can be
+renamed (for example **Glue drawer (J2)**), but the code is server-owned:
+submitting a number never changes it. A blank or default name such as
+**Drawer 2** follows type and number changes; ground defaults to **Ground**.
+Same-table moves retain their number; moving
 a storage location under another table assigns its next available destination number.
 Station storage retains its numbers and uses the station name in its path,
 such as **Roland → Drawer 3**, without a letter-based short code.
@@ -408,10 +412,12 @@ location, including room changes and inherited surface locations. Room tabs
 above the map let you browse another room without changing the item. Click a
 shape to change the draft location; location search also switches the map to
 the chosen location's room. There is no separate **Choose on map** button in the
-item editor. Changes are only saved with **Save changes** or **Create item**.
+item editor. Changes are only saved with the save icon (**Save changes**, or **Create item** for a new item).
+The save and cancel icon buttons sit in a footer that stays pinned to the bottom
+of the screen while the form scrolls.
 
 The location column filter also offers **Choose on map**. Click shapes to toggle
-multiple locations, including across rooms, then **Close map**. Like the existing
+multiple locations, including across rooms, then close the map with its × icon (**Close map**). Like the existing
 filter list, changes apply immediately and include sub-locations; they never move
 items. This works in both Items and the recycle bin.
 

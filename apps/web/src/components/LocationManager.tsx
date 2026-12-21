@@ -42,7 +42,7 @@ export function LocationManager({ locations: catalogLocations, items, onChanged 
     if (editorBusy) return false;
     if (editor && targetKey(editor) === targetKey(target)) return true;
     if (target.mode === 'create' && !childLocationKinds(locations, target.parentId).length) {
-      window.alert('Drawers, bins, and shelves cannot contain child locations.');
+      window.alert('Drawers, bins, shelves, and ground cannot contain child locations.');
       return false;
     }
     if (mapEditDirty) {

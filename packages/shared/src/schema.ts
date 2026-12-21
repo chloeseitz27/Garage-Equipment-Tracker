@@ -18,9 +18,9 @@ export const ITEM_KINDS = ['equipment', 'consumable'] as const;
 export const EQUIPMENT_STATUSES = ['available', 'in-use', 'out-for-repair'] as const;
 export const STOCK_LEVELS = ['in-stock', 'low', 'out'] as const;
 export const TRAINING_LEVELS = ['none', 'orientation', 'supervised', 'certified'] as const;
-export const LOCATION_KINDS = ['room', 'station', 'desk', 'table', 'workbench', 'cabinet', 'shelf', 'drawer', 'bin', 'zone'] as const;
+export const LOCATION_KINDS = ['room', 'station', 'desk', 'table', 'workbench', 'cabinet', 'shelf', 'drawer', 'bin', 'ground', 'zone'] as const;
 export const SURFACE_KINDS = ['table', 'station', 'desk', 'workbench', 'cabinet'] as const;
-export const STORAGE_KINDS = ['drawer', 'bin', 'shelf'] as const;
+export const STORAGE_KINDS = ['drawer', 'bin', 'shelf', 'ground'] as const;
 export const isStationKind = (kind: typeof LOCATION_KINDS[number]): boolean => kind === 'station' || kind === 'zone';
 
 export const itemKindSchema = z.enum(ITEM_KINDS);
