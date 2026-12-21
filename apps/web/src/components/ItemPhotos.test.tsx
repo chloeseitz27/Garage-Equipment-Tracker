@@ -186,6 +186,17 @@ test('clearing a selected image during creation saves the item without uploading
     name.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
   });
   await choose();
+  const kind = host.querySelector<HTMLSelectElement>('.editor select');
+  assert.ok(kind);
+  await act(() => {
+    kind.value = 'equipment';
+    kind.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  const categories = host.querySelector<HTMLButtonElement>('button[aria-label="Categories"]');
+  assert.ok(categories);
+  await act(() => categories.click());
+  const panel = document.getElementById(categories.getAttribute('aria-controls') ?? '');
+  await act(() => panel?.querySelector<HTMLButtonElement>('.multi-filter-options button[value="tools"]')?.click());
   assert.ok(host.querySelector('.image-upload-area .image-clear'));
   await click('Clear image');
   assert.equal(host.querySelector('.image-upload img'), null);

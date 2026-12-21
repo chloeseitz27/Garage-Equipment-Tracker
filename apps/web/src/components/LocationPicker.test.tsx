@@ -761,6 +761,14 @@ const setCategories = async (values: string[], label = 'Replace categories'): Pr
   await click(panelButton(panel, 'Done'));
 };
 const setCategory = (value: string): Promise<void> => setCategories(value ? [value] : []);
+const chooseKind = async (kind: 'equipment' | 'consumable'): Promise<void> => {
+  const select = host.querySelector<HTMLSelectElement>('.editor select');
+  assert.ok(select);
+  await act(() => {
+    select.value = kind;
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+};
 
 test('new items can save multiple categories and require at least one', async () => {
   await render(createElement(ItemEditor, {
@@ -769,10 +777,15 @@ test('new items can save multiple categories and require at least one', async ()
   const name = host.querySelector<HTMLInputElement>('.editor label input');
   assert.ok(name);
   await type(name, 'Multi-purpose tool');
-  await setCategories([], 'Categories');
+  // Nothing is preselected: kind and categories must both be chosen.
+  assert.equal(host.querySelector<HTMLSelectElement>('.editor select')?.value, '');
   await click(button('Create item'));
   assert.equal(writes.length, 0);
-  assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /At least one category/);
+  assert.equal(host.querySelector<HTMLSelectElement>('.editor select')?.validity.valueMissing, true);
+  await chooseKind('equipment');
+  await click(button('Create item'));
+  assert.equal(writes.length, 0);
+  assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Choose at least one category/);
   await setCategories(['tools', 'materials'], 'Categories');
   assert.match(button('Categories').textContent ?? '', /Tools, Materials/);
   await click(button('Create item'));
@@ -2686,6 +2699,8 @@ test('new items and bulk-entry rows save locations picked on a map', async () =>
     item: null, categories, locations: mapLocations, onSaved: () => {}, onCancel: () => {},
   }));
   await type(editorName(), 'Map-selected item');
+  await chooseKind('equipment');
+  await setCategories(['tools'], 'Categories');
   assert.equal(host.querySelector('.location-map-trigger'), null);
   const shape = host.querySelector<SVGElement>('.editor-location .map-region[data-location-id="table-a"]');
   assert.ok(shape);

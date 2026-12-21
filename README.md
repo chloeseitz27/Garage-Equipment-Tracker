@@ -438,7 +438,9 @@ retire the same way. `isRetired` in `packages/shared` is the one predicate used
 by search, assistant candidates, and the bin.
 
 **New item** and **Bulk entry** sit in the Items view header beside the title and
-item count. **Bulk entry** expands inline below the header and above the grid,
+item count. A new item starts with no kind and no categories: choose
+**Equipment** or **Consumable** and at least one category before **Create item**.
+**Bulk entry** expands inline below the header and above the grid,
 rather than opening a separate page. Collapsing it keeps any unsubmitted rows
 while you stay on Items.
 It takes one item per line — `name, kind, status/stock, training, tags`

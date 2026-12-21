@@ -43,7 +43,8 @@ interface Props {
 /** Text fields are converted to a typed item on submit. */
 interface FormState {
   name: string;
-  kind: ItemKind;
+  /** Empty until chosen: new items must pick a kind. */
+  kind: ItemKind | '';
   categoryIds: string[];
   locationId: string;
   description: string;
@@ -101,8 +102,8 @@ const UNIT_LABELS: Record<MaintenanceUnit, string> = { days: 'days', weeks: 'wee
 
 const toForm = (item: Item | null, categories: Category[], locations: Location[], repairs: Repair[] | null = null): FormState => ({
   name: item?.name ?? '',
-  kind: item?.kind ?? 'equipment',
-  categoryIds: item ? [...item.categoryIds].sort() : categories[0] ? [categories[0].id] : [],
+  kind: item?.kind ?? '',
+  categoryIds: item ? [...item.categoryIds].sort() : [],
   locationId: item?.locationId ?? locations[0]?.id ?? '',
   description: item?.description ?? '',
   photoUrl: item?.photoUrl ?? '',
@@ -280,8 +281,16 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
       setError('Name is required.');
       return null;
     }
-    if (!shared.categoryIds.length || !shared.locationId) {
-      setError('At least one category and a location are required.');
+    if (!form.kind) {
+      setError('Choose Equipment or Consumable.');
+      return null;
+    }
+    if (!shared.categoryIds.length) {
+      setError('Choose at least one category.');
+      return null;
+    }
+    if (!shared.locationId) {
+      setError('A location is required.');
       return null;
     }
 
@@ -369,7 +378,9 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
               value={form.kind}
               onChange={(event) => set('kind', event.target.value as ItemKind)}
               disabled={item !== null}
+              required
             >
+              {form.kind === '' ? <option value="" disabled>Choose…</option> : null}
               <option value="equipment">Equipment</option>
               <option value="consumable">Consumable</option>
             </select>
@@ -421,7 +432,7 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
               </select>
             </label>
           </div>
-        ) : (
+        ) : form.kind === 'consumable' ? (
           <label>
             Stock level
             <select
@@ -436,7 +447,7 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
             </select>
             <span className="hint">A coarse manual flag, never a count.</span>
           </label>
-        )}
+        ) : null}
 
         <label>
           Description
