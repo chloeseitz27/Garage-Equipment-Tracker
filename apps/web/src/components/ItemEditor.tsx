@@ -656,12 +656,19 @@ export function ItemEditor({ item, categories, locations, onSaved, onCancel }: P
         ) : <p className="hint">No floor plan is available for this location. Use search to select another location.</p>}
       </fieldset>
       {error ? <p className="error" role="alert">{error}</p> : null}
-      <div className="editor-actions">
-        <button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : item ? 'Save changes' : 'Create item'}
+      <div className="editor-actions editor-footer">
+        <button
+          type="submit"
+          className="icon-button"
+          disabled={busy}
+          aria-busy={busy}
+          aria-label={item ? 'Save changes' : 'Create item'}
+          title={busy ? 'Saving…' : item ? 'Save changes' : 'Create item'}
+        >
+          <ActionIcon name={item ? 'save' : 'add'} />
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={onCancel}>
-          Cancel
+        <button type="button" className="icon-button secondary" disabled={busy} aria-label="Cancel" title="Cancel" onClick={onCancel}>
+          <ActionIcon name="cancel" />
         </button>
       </div>
       {blocker.state === 'blocked' ? (
