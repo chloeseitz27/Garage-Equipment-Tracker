@@ -178,10 +178,23 @@ test('a selected path is visible; every location remains reachable, including be
   const input = combobox('Location');
   assert.equal(input.value, path('bin-19'));
   await focus(input);
-  assert.equal(options().length, locations.length);
+  // A selected bin opens among its siblings, not the whole tree.
+  assert.match(options()[0]?.textContent ?? '', /Back to Main Shop.*Electronics Bench$/);
+  assert.equal(options().length, 1 + 1 + 20); // back row, Cabinet B, its 20 bins
+  assert.equal(options().some((node) => /Spare Shelf/.test(node.textContent ?? '')), false);
   assert.ok(document.getElementById(input.getAttribute('aria-controls') ?? ''));
   assert.ok(document.getElementById(input.getAttribute('aria-activedescendant') ?? ''));
   assert.equal(options().filter((node) => node.getAttribute('aria-selected') === 'true').length, 1);
+  // Backing out widens one level at a time, then to everything.
+  await act(() => options()[0]!.click());
+  assert.equal(options().length, 1 + 2 + 20);
+  assert.match(host.querySelector('[role="option"].highlighted')?.textContent ?? '', /Cabinet Bshelf$/);
+  await act(() => options()[0]!.click());
+  await act(() => options()[0]!.click());
+  assert.match(options()[0]?.textContent ?? '', /Main Shop/);
+  assert.equal(options().length, locations.length);
+  assert.equal(input.getAttribute('aria-expanded'), 'true');
+  assert.equal(writes.length, 0);
   await choose(input);
   assert.equal(input.value, path('destination'));
   assert.equal(input.getAttribute('aria-expanded'), 'false');
@@ -305,6 +318,10 @@ test('bulk-entry location defaults are retained and used for every submitted row
   assert.ok(rows);
   await type(rows, 'Vise\nTape, consumable');
   assert.equal(writes.length, 0);
+  // Nothing is preselected: the kindless line is flagged and Add stays disabled.
+  assert.match(host.querySelector('.preview')?.textContent ?? '', /Choose a default kind/);
+  assert.equal(button('Add 1 item(s)').disabled, true);
+  await chooseBulkDefaults();
   await click(button('Add 2 item(s)'));
   assert.equal(writes[0]?.url, '/api/items/bulk');
   assert.deepEqual((writes[0]?.body.items as Array<{ locationId: string }>).map((row) => row.locationId),
@@ -440,7 +457,7 @@ test('storage creation keeps only the controls, without the code hint or surroun
   const typeSelect = host.querySelector<HTMLSelectElement>('[aria-label="New location type"]');
   assert.ok(typeSelect);
   assert.equal(typeSelect.value, '');
-  assert.deepEqual([...typeSelect.options].slice(1).map((option) => option.textContent), ['Drawer', 'Bin', 'Shelf']);
+  assert.deepEqual([...typeSelect.options].slice(1).map((option) => option.textContent), ['Drawer', 'Bin', 'Shelf', 'Ground']);
   assert.equal(host.querySelector('input[aria-label="New location name"]'), null);
   const form = host.querySelector<HTMLElement>('[aria-label="New child location"]');
   assert.ok(form);
@@ -748,6 +765,25 @@ const setCategories = async (values: string[], label = 'Replace categories'): Pr
   await click(panelButton(panel, 'Done'));
 };
 const setCategory = (value: string): Promise<void> => setCategories(value ? [value] : []);
+const chooseKind = async (kind: 'equipment' | 'consumable'): Promise<void> => {
+  const select = host.querySelector<HTMLSelectElement>('.editor select');
+  assert.ok(select);
+  await act(() => {
+    select.value = kind;
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+};
+/** Bulk entry preselects nothing; pick a default kind and, optionally, default categories. */
+const chooseBulkDefaults = async (categoryIds: string[] = ['tools']): Promise<void> => {
+  const select = [...host.querySelectorAll('label')]
+    .find((node) => node.textContent?.trim().startsWith('Default kind'))?.querySelector('select');
+  assert.ok(select, 'Missing Default kind');
+  await act(() => {
+    select.value = 'equipment';
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  if (categoryIds.length) await setCategories(categoryIds, 'Default categories');
+};
 
 test('new items can save multiple categories and require at least one', async () => {
   await render(createElement(ItemEditor, {
@@ -756,10 +792,15 @@ test('new items can save multiple categories and require at least one', async ()
   const name = host.querySelector<HTMLInputElement>('.editor label input');
   assert.ok(name);
   await type(name, 'Multi-purpose tool');
-  await setCategories([], 'Categories');
+  // Nothing is preselected: kind and categories must both be chosen.
+  assert.equal(host.querySelector<HTMLSelectElement>('.editor select')?.value, '');
   await click(button('Create item'));
   assert.equal(writes.length, 0);
-  assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /At least one category/);
+  assert.equal(host.querySelector<HTMLSelectElement>('.editor select')?.validity.valueMissing, true);
+  await chooseKind('equipment');
+  await click(button('Create item'));
+  assert.equal(writes.length, 0);
+  assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Choose at least one category/);
   await setCategories(['tools', 'materials'], 'Categories');
   assert.match(button('Categories').textContent ?? '', /Tools, Materials/);
   await click(button('Create item'));
@@ -814,7 +855,8 @@ test('bulk-entry applies every default category to equipment and consumables', a
   const rows = host.querySelector<HTMLTextAreaElement>('textarea');
   assert.ok(rows);
   await type(rows, 'Vise\nTape, consumable');
-  await setCategories([], 'Default categories');
+  await chooseBulkDefaults([]);
+  assert.match(button('Default categories').textContent ?? '', /^(?!.*Tools)/);
   assert.equal(button('Add 2 item(s)').disabled, true);
   await setCategories(['tools', 'materials'], 'Default categories');
   assert.match(host.querySelector('.preview')?.textContent ?? '', /Tools, Materials/);
@@ -976,7 +1018,7 @@ test('unchecking items discards pending edits without a separate Deselect button
   assert.equal(button('Save').disabled, true);
 });
 
-test('changing the selection or filtering away selected rows clears the old draft', async () => {
+test('changing the selection clears the old draft; filtering keeps checked rows', async () => {
   await render(createElement(ItemsManager, { catalog: multiCatalog, mode: 'live', onChanged: () => {} }));
   await click(checkboxFor('Vise'));
   await choose(combobox('Move to'));
@@ -987,8 +1029,9 @@ test('changing the selection or filtering away selected rows clears the old draf
   const filter = host.querySelector<HTMLInputElement>('input[aria-label="Filter by name"]');
   assert.ok(filter);
   await type(filter, 'Solder');
-  assert.equal(host.querySelector('.bulk-bar strong')?.textContent, '1 selected');
-  assert.equal(button('Save').disabled, true);
+  assert.equal(host.querySelector('.bulk-bar strong')?.textContent, '2 selected');
+  assert.equal(checkboxFor('Vise').checked, true);
+  assert.equal(button('Save').disabled, false);
   assert.equal(writes.length, 0);
 });
 
@@ -1132,7 +1175,7 @@ const openFilter = async (label: string): Promise<HTMLDivElement> => {
   return panel;
 };
 const panelButton = (panel: HTMLElement, text: string): HTMLButtonElement => {
-  const result = [...panel.querySelectorAll('button')].find((node) => node.textContent === text);
+  const result = [...panel.querySelectorAll('button')].find((node) => (node.getAttribute('aria-label') ?? node.textContent) === text);
   assert.ok(result, `Missing panel button ${text}`);
   return result;
 };
@@ -1258,7 +1301,7 @@ test('column filters combine and select-all targets only the matching rows', asy
   assert.equal(button('Reset filters').disabled, true);
 });
 
-test('sorting preserves checked items and pending edits; filtering them out clears both', async () => {
+test('sorting and filtering preserve checked items and pending edits', async () => {
   await render(createElement(ItemsManager, { catalog: gridCatalog, mode: 'live', onChanged: () => {} }));
   await click(checkboxFor('Tool 2'));
   const selectAll = host.querySelector<HTMLInputElement>('.select-all input');
@@ -1271,9 +1314,20 @@ test('sorting preserves checked items and pending edits; filtering them out clea
   assert.equal(combobox('Move to').value, path('destination'));
   assert.equal(button('Save').disabled, false);
   await filterBy('Filter by status or stock', 'low');
-  assert.deepEqual(gridNames(), ['Solder']);
+  // Tool 2 doesn't match, but stays shown and checked with its draft.
+  assert.deepEqual(gridNames().sort(), ['Solder', 'Tool 2']);
+  assert.equal(checkboxFor('Tool 2').checked, true);
+  assert.ok(checkboxFor('Tool 2').closest('tr')?.classList.contains('row-outside-filter'));
+  assert.match(host.querySelector('.filter-kept-note')?.textContent ?? '', /1 checked item/);
+  assert.equal(host.querySelector('.bulk-bar strong')?.textContent, '1 selected');
+  assert.equal(combobox('Move to').value, path('destination'));
+  // Unchecking keeps the row until the filters change.
+  await click(checkboxFor('Tool 2'));
+  assert.deepEqual(gridNames().sort(), ['Solder', 'Tool 2']);
   assert.equal(host.querySelector('.bulk-bar'), null);
-  assert.equal(selectAll.indeterminate, false);
+  assert.equal(host.querySelector('.filter-kept-note'), null);
+  await filterBy('Filter by status or stock', ['low', 'out']);
+  assert.deepEqual(gridNames(), ['Solder']);
   assert.equal(writes.length, 0);
 });
 
@@ -1490,7 +1544,7 @@ test('catalog sections share one navigation bar without a separate Bulk entry ta
   const navigation = host.querySelector('nav[aria-label="Catalog sections"]');
   assert.ok(navigation);
   assert.deepEqual([...navigation.querySelectorAll('a')].map((node) => node.textContent?.trim()),
-    ['Items', 'Locations', 'Categories', 'Repairs', 'Maintenance', 'Recycle bin']);
+    ['Items', 'Locations', 'Categories', 'Repairs', 'Maintenance', 'Recycle bin', 'Settings']);
   assert.equal(navigation.querySelector('[aria-current="page"]')?.textContent?.trim(), 'Items');
   await click(link('Locations'));
   assert.equal(navigation.querySelector('[aria-current="page"]')?.textContent?.trim(), 'Locations');
@@ -1520,6 +1574,7 @@ test('inline Bulk entry retains drafts when collapsed and submits without leavin
   const rows = section.querySelector<HTMLTextAreaElement>('.bulk-input');
   assert.ok(rows);
   await type(rows, 'New drill\nNew tape, consumable');
+  await chooseBulkDefaults();
   await choose(combobox('Default location'));
   await click(toggle);
   assert.equal(section.hidden, true);
@@ -2388,7 +2443,7 @@ const mapLocations: Location[] = [
   { id: 'common', name: 'Common Makerspace', kind: 'room', parentId: null, mapId: 'common' },
   { id: 'advanced', name: 'Advanced Makerspace', kind: 'room', parentId: null, mapId: 'advanced' },
   { id: 'table-a', name: 'Table A', kind: 'table', parentId: 'common' },
-  { id: 'bin-a', name: 'Bin A', kind: 'bin', parentId: 'table-a' },
+  { id: 'bin-a', name: 'Bin 1', kind: 'bin', parentId: 'table-a' },
   { id: 'table-3', name: 'Table 3', kind: 'table', parentId: 'advanced' },
 ];
 const shapeLocations: Location[] = [...mapLocations,
@@ -2489,7 +2544,7 @@ test('location search returns the room tabs to the chosen location, including re
     item: mappedCatalog.items[0]!, categories, locations: mapLocations, onSaved: () => {}, onCancel: () => {},
   }));
   await click(button('Advanced Makerspace'));
-  await choose(combobox('Location'), 'bin a');
+  await choose(combobox('Location'), 'bin 1');
   assert.equal(button('Common Makerspace').getAttribute('aria-pressed'), 'true');
   assert.equal(host.querySelector('.editor-location .map-region.selected')?.getAttribute('data-location-id'), 'table-a');
   assert.equal(unloadIsBlocked(), false);
@@ -2546,7 +2601,7 @@ test('the right-hand location panel cannot change the snapshot while saving', as
   const shape = panel?.querySelector<SVGElement>('.map-region[data-location-id="table-a"]');
   assert.ok(shape);
   await clickShape(shape);
-  assert.equal(combobox('Location').value, 'Common Makerspace → Table A → Bin A');
+  assert.equal(combobox('Location').value, 'Common Makerspace → Table A → Bin 1');
   await act(async () => {
     release(jsonResponse(mappedCatalog.items[0]));
     await pending;
@@ -2567,7 +2622,7 @@ test('map selection opens at the current room and chooses a shape without submit
   assert.equal(pickerShape('Table A').getAttribute('aria-pressed'), 'true');
   assert.match(mapDialog().textContent ?? '', /Map location inherited from Table A/);
   await click(panelButton(mapDialog(), 'Advanced Makerspace'));
-  assert.match(combobox('Location').value, /Bin A$/);
+  assert.match(combobox('Location').value, /Bin 1$/);
   await clickShape(pickerShape('Table 3'));
   assert.equal(combobox('Location').value, 'Advanced Makerspace → Table 3');
   assert.equal(document.querySelector('.location-map-dialog'), null);
@@ -2598,7 +2653,7 @@ test('closing or cancelling the map preserves the location, and search remains a
   await click(panelButton(mapDialog(), 'Use search instead'));
   assert.equal(document.activeElement, combobox('Location'));
   assert.equal(combobox('Location').getAttribute('aria-expanded'), 'true');
-  await choose(combobox('Location'), 'bin a');
+  await choose(combobox('Location'), 'bin 1');
   assert.equal(combobox('Location').value, initial);
   assert.equal(writes.length, 0);
 });
@@ -2631,7 +2686,7 @@ test('empty maps and failed images explicitly offer search without changing the 
   assert.match(mapDialog().querySelector('[role="alert"]')?.textContent ?? '', /Could not load the floor plan/);
   assert.equal(mapDialog().querySelector('.map-region'), null);
   await click(panelButton(mapDialog(), 'Use search instead'));
-  assert.match(combobox('Location').value, /Bin A$/);
+  assert.match(combobox('Location').value, /Bin 1$/);
 });
 
 test('map choices honor exclusions, hide excluded shapes, and retain complete ancestor paths', async () => {
@@ -2641,7 +2696,7 @@ test('map choices honor exclusions, hide excluded shapes, and retain complete an
     onSelect: (id: string | null) => { chosen = id; },
   }));
   await click(button('Location: choose on map'));
-  assert.match(mapDialog().textContent ?? '', /Common Makerspace → Table A → Bin A/);
+  assert.match(mapDialog().textContent ?? '', /Common Makerspace → Table A → Bin 1/);
   assert.equal(mapDialog().querySelector('.map-region'), null);
   await click(panelButton(mapDialog(), 'Choose entire room: Common Makerspace'));
   assert.equal(chosen, 'common');
@@ -2673,6 +2728,8 @@ test('new items and bulk-entry rows save locations picked on a map', async () =>
     item: null, categories, locations: mapLocations, onSaved: () => {}, onCancel: () => {},
   }));
   await type(editorName(), 'Map-selected item');
+  await chooseKind('equipment');
+  await setCategories(['tools'], 'Categories');
   assert.equal(host.querySelector('.location-map-trigger'), null);
   const shape = host.querySelector<SVGElement>('.editor-location .map-region[data-location-id="table-a"]');
   assert.ok(shape);
@@ -2682,6 +2739,7 @@ test('new items and bulk-entry rows save locations picked on a map', async () =>
   assert.equal(writes[0]?.url, '/api/items');
   assert.equal(writes[0]?.body.locationId, 'table-a');
   await render(createElement(BulkEntry, { categories, locations: mapLocations, onCreated: () => {} }));
+  await chooseBulkDefaults();
   await click(button('Default location: choose on map'));
   await clickShape(pickerShape('Table A'));
   const rows = host.querySelector('textarea');
@@ -2785,7 +2843,7 @@ test('editing storage inherits its parent mapping without a placement map or sha
   await render(createElement(LocationManager, { locations: mapLocations, items: [], onChanged: () => {} }));
   await click(button('Expand Common Makerspace'));
   await click(button('Expand Table A'));
-  await click(button('Rename or move Bin A'));
+  await click(button('Rename or move Bin 1'));
   assert.equal(host.querySelector('.location-editor .room-map'), null);
   assert.equal(button('Save').disabled, false);
   await click(button('Save'));
@@ -2848,11 +2906,12 @@ test('selection breadcrumbs navigate ancestors with unsaved-change protection an
   const breadcrumbs = host.querySelector('nav[aria-label="Location breadcrumbs"]');
   assert.ok(breadcrumbs);
   assert.match(breadcrumbs.textContent ?? '', /Common Makerspace.*Table A/);
-  assert.equal(host.querySelector('input[aria-label="Location name"]'), null);
-  assert.equal(host.querySelector('.location-selection-title output')?.textContent, 'Bin 1');
+  // Storage titles are editable names; a default name shows as the placeholder and follows the type.
+  assert.equal(mapLocationName().value, '');
+  assert.equal(mapLocationName().placeholder, 'Bin 1');
   assert.equal(host.querySelector('.location-fields output'), null);
   await selectLocationType('drawer', true);
-  assert.equal(host.querySelector('.location-selection-title output')?.textContent, 'Drawer 1');
+  assert.equal(mapLocationName().placeholder, 'Drawer 1');
   const parent = breadcrumbs.querySelector('button');
   assert.ok(parent);
   await click(parent);
@@ -3266,9 +3325,10 @@ const mapLocationName = (): HTMLInputElement => {
   return input;
 };
 const mapStorageName = (): string => {
-  const output = host.querySelector<HTMLOutputElement>('.location-map-editor output[aria-label="Location name"]');
-  assert.ok(output, 'Storage location name must be displayed, not editable');
-  return output.value;
+  // Storage names are editable; a default name shows as the placeholder.
+  const input = host.querySelector<HTMLInputElement>('.location-map-editor input[aria-label="Location name"]');
+  assert.ok(input, 'Storage location name must be editable');
+  return input.value || input.placeholder;
 };
 
 const chooseShapeLocation = async (id: string): Promise<void> => {

@@ -178,8 +178,8 @@ not storage destinations; draw them without individual labels or selectable map 
 Drawers use numbers appended to the surface letter, such as D2.
 
 Only rooms are top-level. Rooms contain tables, stations, desks, workbenches,
-or cabinets; those locations contain drawers, bins, or shelves. Drawers, bins,
-and shelves are terminal and cannot have children. Their numbers are unique
+or cabinets; those locations contain drawers, bins, shelves, or ground. Drawers, bins,
+shelves, and ground are terminal and cannot have children. Their numbers are unique
 within the enclosing room-level location.
 Room-level tables, desks, workbenches, and cabinets have editable names defaulted
 from the next available letter, with a separate stable letter code. Stations

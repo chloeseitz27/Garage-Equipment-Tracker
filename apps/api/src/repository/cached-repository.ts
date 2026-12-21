@@ -1,5 +1,6 @@
 import {
   catalogSchema,
+  type AppSettings,
   type CatalogResponse,
   type Category,
   type CreateItemInput,
@@ -139,6 +140,15 @@ export class CachedCatalogRepository implements CatalogRepository {
 
   setRepairNotifiedAt(id: string, notifiedAt: string): Promise<void> {
     return this.repository.setRepairNotifiedAt(id, notifiedAt);
+  }
+
+  // Settings are read fresh so a toggle on one replica applies on all of them.
+  getSettings(): Promise<AppSettings> {
+    return this.repository.getSettings();
+  }
+
+  saveSettings(settings: AppSettings): Promise<void> {
+    return this.repository.saveSettings(settings);
   }
 
   invalidate(): void {

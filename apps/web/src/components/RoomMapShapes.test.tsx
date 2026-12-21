@@ -257,7 +257,7 @@ test('the selection editor omits map captions and code summaries but retains inh
   assert.equal(host.querySelector('.room-map figcaption'), null);
   assert.equal(host.querySelector('p[role="status"].location-access-hint'), null);
   assert.ok(region().classList.contains('selected'));
-  assert.match(host.querySelector('output[aria-label="Location name"]')?.textContent ?? '', /Bin/);
+  assert.match(host.querySelector<HTMLInputElement>('input[aria-label="Location name"]')?.placeholder ?? '', /Bin/);
 
   const restricted = locations.map((location) => location.id === 'table' ? { ...location, staffOnly: true } : location);
   await render(createElement(LocationMapEditor, { ...props, locations: restricted }));

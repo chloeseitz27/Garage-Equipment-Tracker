@@ -9,6 +9,7 @@ import { publicRoutes } from './routes/public.js';
 import { staffRoutes } from './routes/staff.js';
 import { photoRoutes } from './routes/photos.js';
 import { repairRoutes } from './routes/repairs.js';
+import { settingsRoutes } from './routes/settings.js';
 import { createPhotoStore } from './photos.js';
 import { createRepairNotifier } from './notifications.js';
 import { startMaintenanceChecks } from './maintenance.js';
@@ -30,6 +31,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api', publicRoutes(repository));
+app.use('/api', settingsRoutes(repository));
 app.use('/api/auth', authRoutes());
 app.use('/api/assistant', assistantRoutes(repository, provider));
 app.use('/api', repairRoutes(repository, repairNotifier, {

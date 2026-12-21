@@ -1,4 +1,4 @@
-import type { Category, CreateItemInput, Item, Location, Repair, UpdateRepairInput } from '@garage/shared';
+import type { AppSettings, Category, CreateItemInput, Item, Location, Repair, UpdateRepairInput } from '@garage/shared';
 
 /** A repair update that breaks a rule, such as In progress without a name. */
 export class RepairUpdateError extends Error {}
@@ -44,4 +44,8 @@ export interface CatalogRepository {
   updateRepair(id: string, update: UpdateRepairInput): Promise<Repair | null>;
   /** Records when volunteers were last posted about an entry (maintenance reminders). */
   setRepairNotifiedAt(id: string, notifiedAt: string): Promise<void>;
+
+  /** App-wide settings; defaults when none have been saved. */
+  getSettings(): Promise<AppSettings>;
+  saveSettings(settings: AppSettings): Promise<void>;
 }

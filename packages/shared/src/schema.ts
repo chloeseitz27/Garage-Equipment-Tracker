@@ -18,9 +18,9 @@ export const ITEM_KINDS = ['equipment', 'consumable'] as const;
 export const EQUIPMENT_STATUSES = ['available', 'in-use', 'out-for-repair'] as const;
 export const STOCK_LEVELS = ['in-stock', 'low', 'out'] as const;
 export const TRAINING_LEVELS = ['none', 'orientation', 'supervised', 'certified'] as const;
-export const LOCATION_KINDS = ['room', 'station', 'desk', 'table', 'workbench', 'cabinet', 'shelf', 'drawer', 'bin', 'zone'] as const;
+export const LOCATION_KINDS = ['room', 'station', 'desk', 'table', 'workbench', 'cabinet', 'shelf', 'drawer', 'bin', 'ground', 'zone'] as const;
 export const SURFACE_KINDS = ['table', 'station', 'desk', 'workbench', 'cabinet'] as const;
-export const STORAGE_KINDS = ['drawer', 'bin', 'shelf'] as const;
+export const STORAGE_KINDS = ['drawer', 'bin', 'shelf', 'ground'] as const;
 export const isStationKind = (kind: typeof LOCATION_KINDS[number]): boolean => kind === 'station' || kind === 'zone';
 
 export const itemKindSchema = z.enum(ITEM_KINDS);
@@ -336,6 +336,18 @@ export const loginSchema = z.object({
 export const recommendRequestSchema = z.object({
   projectDescription: z.string().min(1).max(1000),
 });
+
+/**
+ * App-wide settings staff can change at runtime. Missing fields fall back to
+ * their defaults, so stores written before a setting existed still load.
+ */
+export const appSettingsSchema = z.object({
+  /** AI features on the web pages, such as the Project Assistant's Ask. */
+  aiEnabled: z.boolean().default(true),
+});
+export const updateAppSettingsSchema = z.object({
+  aiEnabled: z.boolean(),
+}).strict();
 
 /** Shape of each JSON file under data/ — one array per file, easy to diff by hand. */
 export const itemsFileSchema = z.array(itemSchema);

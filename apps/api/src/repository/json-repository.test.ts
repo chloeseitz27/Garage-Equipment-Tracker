@@ -57,6 +57,16 @@ test('JSON reads migrate legacy items without rewriting and ordinary writes pers
   assert.deepEqual(await reloaded.getItems(), await repository.getItems());
 });
 
+test('JSON settings default to AI on without settings.json and persist across reloads', async (t) => {
+  const { repository, dataDir } = await fixture(t, []);
+  await repository.load();
+  assert.deepEqual(await repository.getSettings(), { aiEnabled: true });
+  await repository.saveSettings({ aiEnabled: false });
+  const reloaded = new JsonCatalogRepository(dataDir);
+  await reloaded.load();
+  assert.deepEqual(await reloaded.getSettings(), { aiEnabled: false });
+});
+
 test('JSON item creation and bulk saves preserve all category assignments', async (t) => {
   const { repository, dataDir } = await fixture(t, []);
   await repository.load();

@@ -21,7 +21,7 @@ const base: Location[] = [
 test('levels restrict root, room, and container children without allowing nested rooms', () => {
   assert.deepEqual(childLocationKinds(base, null), ['room']);
   assert.deepEqual(childLocationKinds(base, 'room'), ['table', 'station', 'desk', 'workbench', 'cabinet']);
-  assert.deepEqual(childLocationKinds(base, 'desk'), ['drawer', 'bin', 'shelf']);
+  assert.deepEqual(childLocationKinds(base, 'desk'), ['drawer', 'bin', 'shelf', 'ground']);
   assert.deepEqual(childLocationKinds(base, 'drawer'), []);
   for (const [kind, parentId] of [['room', 'room'], ['bin', 'room'], ['table', 'desk'], ['station', 'drawer'], ['drawer', null]] as const) {
     assert.ok(locationHierarchyProblem({ id: 'new', kind, parentId }, base));
@@ -48,7 +48,11 @@ test('surface names default from type and next available letter but allow custom
 test('storage numbers remain unique across kinds and any legacy descendants under a surface', () => {
   const prepared = prepareLocation({ name: 'User-supplied name', kind: 'bin', parentId: 'desk', number: 1 }, base, 'new').location;
   assert.equal(prepared.number, 4);
-  assert.equal(prepared.name, 'Bin 4');
+  assert.equal(prepared.name, 'User-supplied name');
+  assert.equal(formatLocationPath(getLocationPath([...base, prepared], 'new')), 'Common → Desk A → User-supplied name (A4)');
+  const ground = prepareLocation({ kind: 'ground', parentId: 'desk' }, base, 'ground').location;
+  assert.equal(ground.name, 'Ground');
+  assert.equal(formatLocationPath(getLocationPath([...base, ground], 'ground')), 'Common → Desk A → Ground (A4)');
   assert.equal(surfaceLocationId([...base, prepared], prepared.id), 'desk');
   assert.equal(formatLocationPath(getLocationPath(base, 'drawer')), 'Common → Desk A → Drawer 3 (A3)');
   const other = prepareLocation({ kind: 'drawer', parentId: 'station' }, base, 'other').location;
@@ -74,8 +78,10 @@ test('legacy storage coordinates are stripped from identity projections and sche
 test('same-surface edits retain numbers and ignore client attempts to rename or renumber storage', () => {
   const previous = base[3]!;
   const prepared = prepareLocation({ ...previous, name: 'Custom', number: 99, kind: 'shelf' }, base, previous.id, previous).location;
-  assert.equal(prepared.name, 'Shelf 3');
+  assert.equal(prepared.name, 'Custom');
   assert.equal(prepared.number, 3);
+  const retyped = prepareLocation({ ...previous, kind: 'shelf' }, base, previous.id, previous).location;
+  assert.equal(retyped.name, 'Shelf 3', 'A default name follows a type change');
   const movedWithin = prepareLocation({ ...base[4]!, parentId: 'desk' }, base, 'bin', base[4]).location;
   assert.equal(movedWithin.number, 1);
 });
@@ -100,7 +106,8 @@ test('legacy identity assignment preserves table letters, honors generated names
   assert.equal(result.find((location) => location.id === 'desk')?.letter, 'A');
   assert.equal(result.find((location) => location.id === 'roland')?.letter, undefined);
   assert.equal(result.find((location) => location.id === 'drawer')?.number, 3);
-  assert.equal(result.find((location) => location.id === 'bin')?.name, 'Bin 1');
+  assert.equal(result.find((location) => location.id === 'bin')?.name, 'My bin');
+  assert.equal(result.find((location) => location.id === 'bin')?.number, 1);
   assert.deepEqual(assignLocationIdentities(result), result);
   assert.equal(legacy[4]?.name, 'My bin');
   assert.equal(nextLocationLetter(Array.from({ length: 26 }, (_, i) => ({ ...base[1]!, id: String(i), letter: String.fromCharCode(65 + i) }))), 'AA');

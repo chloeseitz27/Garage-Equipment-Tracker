@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { getSession } from './api.js';
+import { fetchSettings, getSession } from './api.js';
 import { useCatalog } from './use-catalog.js';
 import { CatalogDraftContext } from './catalog-draft.js';
 import { DiscoveryView } from './components/DiscoveryView.js';
@@ -22,6 +22,8 @@ function AssistantRedirect(): JSX.Element {
 
 export function App({ development = import.meta.env?.DEV ?? false }: { development?: boolean }): JSX.Element {
   const [staff, setStaff] = useState(false);
+  /** Null until loaded, so Ask doesn't flash on screen when AI is turned off. */
+  const [aiEnabled, setAiEnabled] = useState<boolean | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const sessionRevision = useRef(0);
@@ -79,6 +81,24 @@ export function App({ development = import.meta.env?.DEV ?? false }: { developme
     if (staff && verified && catalog?.access === 'public') setStaff(false);
   }, [staff, verified, catalog?.access]);
 
+  useEffect(() => {
+    let active = true;
+    const loadSettings = (): void => {
+      fetchSettings()
+        .then((settings) => { if (active) setAiEnabled(settings.aiEnabled); })
+        // Keep the last known value; with none, fall back to the default (on).
+        .catch(() => { if (active) setAiEnabled((current) => current ?? true); });
+    };
+    loadSettings();
+    window.addEventListener('focus', loadSettings);
+    window.addEventListener('online', loadSettings);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', loadSettings);
+      window.removeEventListener('online', loadSettings);
+    };
+  }, []);
+
   if (error && !catalog) {
     return (
       <main className="state">
@@ -103,7 +123,7 @@ export function App({ development = import.meta.env?.DEV ?? false }: { developme
               <p className="muted">Garage Equipment Tracker &amp; Inventory Tool</p>
             </div>
             <nav className="tabs" aria-label="Main navigation">
-              <NavLink to="/" end>Search &amp; ask</NavLink>
+              <NavLink to="/" end>{aiEnabled ? 'Search & ask' : 'Search'}</NavLink>
               <NavLink to="/maps">Maps</NavLink>
               {staff ? <NavLink to="/manage">Manage</NavLink> : null}
             </nav>
@@ -152,13 +172,18 @@ export function App({ development = import.meta.env?.DEV ?? false }: { developme
           ) : null}
           {sessionError ? <p className="error" role="alert">{sessionError}</p> : null}
           <Routes>
-            <Route path="/" element={<DiscoveryView key={staff ? 'staff' : 'public'} catalog={catalog} staff={staff} />} />
+            <Route path="/" element={<DiscoveryView key={staff ? 'staff' : 'public'} catalog={catalog} staff={staff} aiEnabled={aiEnabled === true} />} />
             <Route path="/assistant" element={<AssistantRedirect />} />
             <Route path="/maps" element={<RoomMapsPage catalog={catalog} />} />
             <Route path="/manage/*" element={
               sessionLoading ? <p role="status">Checking staff sign-in…</p> :
                 staff ? catalog.access === 'staff'
-                  ? <StaffPanel catalog={catalog} onChanged={() => void refresh(true)} />
+                  ? <StaffPanel
+                    catalog={catalog}
+                    onChanged={() => void refresh(true)}
+                    aiEnabled={aiEnabled === true}
+                    onSettingsChanged={setAiEnabled}
+                  />
                   : <p role="status">Staff catalog unavailable. Reconnect or reload this page before editing.</p> : (
                   <section className="manager">
                     <h2>Staff sign-in required</h2>

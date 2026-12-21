@@ -124,6 +124,8 @@ const makeRepository = (): CatalogRepository => {
     addRepair: async () => { throw new Error('Repair reports are tested in repairs.test.ts'); },
     updateRepair: async () => null,
     setRepairNotifiedAt: async () => {},
+    getSettings: async () => ({ aiEnabled: true }),
+    saveSettings: async () => {},
   };
 };
 
@@ -744,7 +746,7 @@ test('concurrent drawer/bin/shelf creates share a unique table-wide number seque
   assert.ok(responses.every((response) => response.status === 201));
   const created = await Promise.all(responses.map((response) => response.json())) as Location[];
   assert.deepEqual(created.map((location) => location.number).sort(), [5, 6, 7]);
-  assert.ok(created.every((location) => location.name === `${location.kind.charAt(0).toUpperCase() + location.kind.slice(1)} ${location.number}`));
+  assert.ok(created.every((location) => location.name === 'Ignore custom name'), 'Storage keeps a custom name');
   const drawer = created.find((location) => location.kind === 'drawer')!;
   const nested = await call('POST', '/api/locations', { kind: 'bin', parentId: drawer.id });
   assert.equal(nested.status, 400);
@@ -752,11 +754,11 @@ test('concurrent drawer/bin/shelf creates share a unique table-wide number seque
   const next = await call('POST', '/api/locations', { kind: 'bin', parentId: 'loc-shelf' });
   assert.equal(next.status, 201);
   assert.equal((await next.json()).number, 8, 'Rejected nesting does not consume a storage number');
-  const renamed = await call('PUT', `/api/locations/${drawer.id}`, { ...drawer, name: 'No custom names', number: 99 });
+  const renamed = await call('PUT', `/api/locations/${drawer.id}`, { ...drawer, name: 'Glue drawer', number: 99 });
   assert.equal(renamed.status, 200);
   const saved = await renamed.json();
   assert.equal(saved.number, drawer.number);
-  assert.equal(saved.name, `Drawer ${drawer.number}`);
+  assert.equal(saved.name, 'Glue drawer', 'Renaming is allowed; the number (code) is not');
 });
 
 test('legacy nested storage must be moved to a surface without deleting its records', async () => {

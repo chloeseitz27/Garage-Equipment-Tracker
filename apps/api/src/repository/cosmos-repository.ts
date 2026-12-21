@@ -16,6 +16,8 @@ import {
   itemSchema,
   repairSchema,
   applyRepairUpdate,
+  appSettingsSchema,
+  type AppSettings,
   type Category,
   type CreateItemInput,
   type Item,
@@ -31,7 +33,7 @@ import { RepairUpdateError, type CatalogRepository, type NewRepair } from './cat
  * technical spec left room for (§4, §11).
  *
  * Layout: a single container partitioned on `/type`. The logical partitions
- * (`item`, `location`, `category`, `repair`) keep the whole catalog inside the
+ * (`item`, `location`, `category`, `repair`, `setting`) keep the whole catalog inside the
  * free tier's 1000 RU/s, where separate containers would each demand a
  * 400 RU/s minimum and blow past it. Documents in the retired `flag` partition
  * are no longer read.
@@ -42,7 +44,10 @@ import { RepairUpdateError, type CatalogRepository, type NewRepair } from './cat
  * would need.
  */
 
-type DocType = 'item' | 'location' | 'category' | 'repair';
+type DocType = 'item' | 'location' | 'category' | 'repair' | 'setting';
+
+/** The single app-settings document in the `setting` partition. */
+const SETTINGS_ID = 'app';
 
 /** Cosmos system properties, plus the partition key we add on write. */
 interface StoredDoc {
@@ -294,6 +299,20 @@ export class CosmosCatalogRepository implements CatalogRepository {
     const repair = { ...current, ...result, updatedAt: new Date().toISOString() };
     await this.upsert('repair', repair);
     return repair;
+  }
+
+  async getSettings(): Promise<AppSettings> {
+    try {
+      const { resource } = await this.container.item(SETTINGS_ID, 'setting').read<StoredDoc>();
+      return appSettingsSchema.parse(resource ? toDomain<unknown>(resource) : {});
+    } catch (error) {
+      if ((error as { code?: number }).code === 404) return appSettingsSchema.parse({});
+      throw error;
+    }
+  }
+
+  async saveSettings(settings: AppSettings): Promise<void> {
+    await this.upsert('setting', { ...appSettingsSchema.parse(settings), id: SETTINGS_ID });
   }
 
   /** Reads just the ids in a partition — enough to keep generated ids unique. */

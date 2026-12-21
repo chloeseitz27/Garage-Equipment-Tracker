@@ -421,7 +421,9 @@ REST, JSON, served by Express under `/api`.
 |---|---|---|---|
 | `GET` | `/api/catalog` | none | Items, locations, categories in one payload (§7) |
 | `GET` | `/api/items/:id` | none | Single item with resolved location path |
-| `POST` | `/api/assistant/recommend` | none | Project Assistant (§6) |
+| `POST` | `/api/assistant/recommend` | none | Project Assistant (§6); 403 while AI features are off |
+| `GET` | `/api/settings` | none | App-wide settings: `{ aiEnabled }` |
+| `PUT` | `/api/settings` | staff | Update settings, e.g. `{ "aiEnabled": false }` |
 | `POST` | `/api/items` | staff | Create |
 | `PUT` | `/api/items/:id` | staff | Update |
 | `POST` | `/api/photos` | staff | Raw JPEG/PNG/WebP bytes; returns a stable same-origin `photoUrl` |
@@ -435,7 +437,10 @@ REST, JSON, served by Express under `/api`.
 | `PATCH` | `/api/repairs/:id` | staff | Set `status` (`open`, `in-progress`, `fixed`), `assignee`, and/or `note` |
 
 Reports are stored separately from the catalog (`repairs.json`, or the Cosmos
-`repair` partition) and are not cached. A missing `repairs.json` loads as
+`repair` partition) and are not cached. Settings live the same way in
+`settings.json` or the single `app` document in the Cosmos `setting`
+partition; they are read uncached so a change applies on every replica, and a
+missing store loads as the defaults (AI features on). A missing `repairs.json` loads as
 empty, so existing runtime directories keep working, and reports saved before
 problem types existed load as `broken`. The server checks the problem against
 the item's kind (equipment: `broken` or `missing`; consumables: `missing` or

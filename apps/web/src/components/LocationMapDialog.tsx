@@ -3,6 +3,7 @@ import {
   formatLocationPath, getDescendantLocationIds, getLocationPath, resolveLocationMap, type Location,
 } from '@garage/shared';
 import { RoomMap } from './RoomMap.js';
+import { ActionIcon } from './ActionIcon.js';
 
 interface Props {
   label: string;
@@ -62,7 +63,9 @@ export function LocationMapDialog({
     >
       <div className="location-map-heading">
         <h2 id={titleId}>{label}: choose on map</h2>
-        <button ref={closeRef} type="button" onClick={() => finish(onClose)}>Close map</button>
+        <button ref={closeRef} type="button" className="icon-button" aria-label="Close map" title="Close map" onClick={() => finish(onClose)}>
+          <ActionIcon name="cancel" />
+        </button>
       </div>
       <p id={helpId} className="hint">
         {multiple ? 'Click shapes to toggle locations in the filter.' : 'Click a shape to choose that location.'}

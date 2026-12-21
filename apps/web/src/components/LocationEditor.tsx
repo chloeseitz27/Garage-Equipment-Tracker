@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ROOM_MAP_IDS, ROOM_MAPS, assignLocationIdentities, childLocationKinds, formatLocationPath, getChildLocations, getDescendantLocationIds,
+  ROOM_MAP_IDS, ROOM_MAPS, STORAGE_KINDS, assignLocationIdentities, isDefaultStorageName, childLocationKinds, formatLocationPath, getChildLocations, getDescendantLocationIds,
   getLocationPath, isStaffOnlyLocation, resolveLocationMap,
   locationCodeFromPath, locationHierarchyProblem, locationKindLabel, locationLevel, prepareLocation,
   type Location, type LocationKind, type RoomMapId,
@@ -41,7 +41,9 @@ interface LocationDraft {
 }
 
 const toDraft = (location: Location | undefined, parentId: string | null, rootRoom: boolean): LocationDraft => ({
-  name: location?.name ?? '',
+  // A default storage name stays blank so it follows type and number changes.
+  name: location && STORAGE_KINDS.some((kind) => kind === location.kind) && isDefaultStorageName(location.name)
+    ? '' : location?.name ?? '',
   kind: rootRoom ? 'room' : location?.kind ?? '',
   parentId: location?.parentId ?? parentId,
   mapId: location?.mapId ?? '',
@@ -136,7 +138,7 @@ export function LocationEditor({ locations, location, parentId, onSaved, onCance
       else {
         // Leave automatic defaults blank so the server allocates against the latest catalog.
         const { id: _id, letter: _letter, number: _number, ...input } = candidate;
-        saved = await createLocation({ ...input, name: level === 'storage' ? undefined : draft.name.trim() || undefined });
+        saved = await createLocation({ ...input, name: draft.name.trim() || undefined });
       }
       if (!mounted.current) return;
       const next = toDraft(saved, saved.parentId, saved.kind === 'room' && saved.parentId === null);
@@ -182,7 +184,8 @@ export function LocationEditor({ locations, location, parentId, onSaved, onCance
       autoFocus={!mapPanel}
       required={nameRequired}
       disabled={busy}
-      placeholder={rootRoom ? 'Room name' : selectedKind === 'station' ? 'Station name' : 'Location name'}
+      placeholder={rootRoom ? 'Room name' : selectedKind === 'station' ? 'Station name'
+        : level === 'storage' && selectedKind ? prepared.location.name : 'Location name'}
       value={draft.name || (level === 'surface' && draft.kind ? prepared.location.name : '')}
       onChange={(event) => setDraft({ ...draft, name: event.target.value })}
     />
@@ -234,19 +237,13 @@ export function LocationEditor({ locations, location, parentId, onSaved, onCance
                   </ol>
                 </nav>
               ) : null}
-              {level === 'storage' ? (
-                <h3 className="location-selection-title">
-                  <output aria-label="Location name">{selectedKind ? prepared.location.name : 'Choose a type'}</output>
-                </h3>
-              ) : nameInput}
+              {nameInput}
             </div>
           ) : null}
           <fieldset className="location-fields" disabled={busy}>
-            {!mapPanel ? level !== 'storage' ? <label className="location-name-field">Name
+            {!mapPanel && !compactCreation ? <label className="location-name-field">Name
               {nameInput}
-            </label> : !compactCreation ? <label className="location-name-field">Location
-              <output aria-label="Location name">{selectedKind ? prepared.location.name : 'Choose a type'}</output>
-            </label> : null : null}
+            </label> : null}
             <label className="location-type-field">Type
               <select
                 aria-label={location ? 'Location type' : 'New location type'}
@@ -267,7 +264,7 @@ export function LocationEditor({ locations, location, parentId, onSaved, onCance
             </label>
             {location && !rootRoom ? (
               <LocationPicker
-                label="Parent location" locations={locations} allowRoot rootSelectable={candidate.kind === 'room'}
+                label="Parent location" locations={locations} allowRoot rootSelectable={candidate.kind === 'room'} scopeToSelection={false}
                 value={draft.parentId} disabled={busy}
                 excludedIds={[...getDescendantLocationIds(locations, location.id),
                   ...locations.filter((entry) => !childLocationKinds(locations, entry.id).includes(candidate.kind)).map((entry) => entry.id)]}

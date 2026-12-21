@@ -7,10 +7,16 @@ import { ItemsManager } from './ItemsManager.js';
 import { LocationManager } from './LocationManager.js';
 import { RepairQueue } from './RepairQueue.js';
 import { MaintenanceOverview } from './MaintenanceOverview.js';
+import { SettingsManager } from './SettingsManager.js';
 
 interface Props {
   catalog: CatalogResponse;
   onChanged: () => void;
+}
+
+interface PanelProps extends Props {
+  aiEnabled?: boolean;
+  onSettingsChanged?: (aiEnabled: boolean) => void;
 }
 
 const SECTIONS = [
@@ -20,6 +26,7 @@ const SECTIONS = [
   ['repairs', 'Repairs'],
   ['maintenance', 'Maintenance'],
   ['recycle-bin', 'Recycle bin'],
+  ['settings', 'Settings'],
 ] as const;
 
 function EditItemPage({ catalog, onChanged, creating = false }: Props & { creating?: boolean }): JSX.Element {
@@ -49,7 +56,7 @@ function EditItemPage({ catalog, onChanged, creating = false }: Props & { creati
   );
 }
 
-export function StaffPanel({ catalog, onChanged }: Props): JSX.Element {
+export function StaffPanel({ catalog, onChanged, aiEnabled = true, onSettingsChanged = () => {} }: PanelProps): JSX.Element {
   const navigate = useNavigate();
   const { search } = useLocation();
   const binCount = retiredItems(catalog.items).length;
@@ -94,6 +101,7 @@ export function StaffPanel({ catalog, onChanged }: Props): JSX.Element {
           }} />
         } />
         <Route path="recycle-bin" element={<ItemsManager catalog={catalog} mode="bin" onChanged={onChanged} />} />
+        <Route path="settings" element={<SettingsManager aiEnabled={aiEnabled} onChanged={onSettingsChanged} />} />
         <Route path="*" element={
           <div className="manager">
             <h3>Catalog page not found</h3>

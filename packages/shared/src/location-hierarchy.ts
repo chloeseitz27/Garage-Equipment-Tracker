@@ -4,6 +4,14 @@ import type { Location, LocationKind } from './types.js';
 
 export type LocationLevel = 'room' | 'surface' | 'storage';
 export const locationKindLabel = (kind: LocationKind): string => kind.charAt(0).toUpperCase() + kind.slice(1);
+
+/** The name a storage location gets until staff rename it. Its code (e.g. J2) is separate and never editable. */
+export const defaultStorageName = (kind: LocationKind, number: number | undefined): string =>
+  kind === 'ground' ? 'Ground' : `${locationKindLabel(kind)} ${number ?? ''}`.trim();
+/** Blank or still the generated "Drawer 2" form, so it should follow kind and number changes. */
+export const isDefaultStorageName = (name: string): boolean =>
+  !name.trim() || /^(?:drawer|bin|shelf|ground)(?: \d+)?$/i.test(name.trim());
+const isStorageKind = (kind: LocationKind): boolean => STORAGE_KINDS.some((storage) => storage === kind);
 export const locationLevel = (locations: Location[], id: string): LocationLevel => {
   const depth = getLocationPath(locations, id).length;
   return depth <= 1 ? 'room' : depth === 2 ? 'surface' : 'storage';
@@ -90,7 +98,9 @@ export function assignLocationIdentities(locations: Location[]): Location[] {
       numbers.add(number);
     }
     for (const location of storage) {
-      if (STORAGE_KINDS.some((kind) => kind === location.kind)) location.name = `${locationKindLabel(location.kind)} ${location.number}`;
+      if (isStorageKind(location.kind) && isDefaultStorageName(location.name)) {
+        location.name = defaultStorageName(location.kind, location.number);
+      }
     }
   }
   return result;
@@ -110,9 +120,9 @@ export function locationHierarchyProblem(location: Pick<Location, 'id' | 'parent
   const allowed = childLocationKinds(locations, location.parentId);
   if (!allowed.includes(location.kind)) {
     return location.parentId === null ? 'Only rooms can be top-level locations.' :
-      allowed.length === 0 ? 'Drawers, bins, and shelves cannot contain child locations.' :
+      allowed.length === 0 ? 'Drawers, bins, shelves, and ground cannot contain child locations.' :
       allowed === SURFACE_KINDS ? 'Rooms can contain tables, stations, desks, workbenches, or cabinets, not other rooms or storage containers.' :
-        'Tables, stations, desks, workbenches, and cabinets can contain drawers, bins, or shelves only.';
+        'Tables, stations, desks, workbenches, and cabinets can contain drawers, bins, shelves, or ground only.';
   }
   const next = [...locations.filter((entry) => entry.id !== location.id), { ...location, name: '' }];
   for (const child of next.filter((entry) => entry.parentId === location.id)) {
@@ -151,11 +161,16 @@ export function prepareLocation(
     const moving = previous ? getDescendantLocationIds(locations, previous.id) : [id];
     let number = nextStorageNumber(locations, input.parentId, moving);
     record.number = sameSurface && previous.number ? previous.number : number++;
-    record.name = `${locationKindLabel(record.kind)} ${record.number}`;
+    // Staff may rename storage; the number (and so the J2 code) stays server-owned.
+    record.name = isDefaultStorageName(record.name) ? defaultStorageName(record.kind, record.number) : record.name;
     if (previous && !sameSurface) {
       for (const child of locations.filter((child) => child.id !== id && moving.includes(child.id)).sort((a, b) => a.id.localeCompare(b.id))) {
         if (!Number.isSafeInteger(number)) throw new Error('The destination has exhausted its storage number range.');
-        descendants.push({ ...child, number, name: `${locationKindLabel(child.kind)} ${number++}` });
+        const childNumber = number++;
+        descendants.push({
+          ...child, number: childNumber,
+          name: isDefaultStorageName(child.name) ? defaultStorageName(child.kind, childNumber) : child.name,
+        });
       }
     }
   }

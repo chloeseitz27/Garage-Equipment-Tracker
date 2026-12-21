@@ -9,6 +9,8 @@ import {
   locationsFileSchema,
   repairsFileSchema,
   applyRepairUpdate,
+  appSettingsSchema,
+  type AppSettings,
   type Category,
   type CreateItemInput,
   type Item,
@@ -31,6 +33,7 @@ export class JsonCatalogRepository implements CatalogRepository {
   private locations: Location[] = [];
   private categories: Category[] = [];
   private repairs: Repair[] = [];
+  private settings: AppSettings = appSettingsSchema.parse({});
 
   constructor(private readonly dataDir: string) {}
 
@@ -41,6 +44,7 @@ export class JsonCatalogRepository implements CatalogRepository {
     // Runtime directories created before repair reports existed have no repairs.json yet.
     // A leftover flags.json from the retired flag queue is ignored.
     this.repairs = repairsFileSchema.parse(await this.readJson('repairs.json', []));
+    this.settings = appSettingsSchema.parse(await this.readJson('settings.json', {}));
 
     const problems = findCatalogProblems({
       items: this.items,
@@ -197,6 +201,16 @@ export class JsonCatalogRepository implements CatalogRepository {
     await this.persist('repairs.json', next);
     this.repairs = next;
     return repair;
+  }
+
+  async getSettings(): Promise<AppSettings> {
+    return { ...this.settings };
+  }
+
+  async saveSettings(settings: AppSettings): Promise<void> {
+    const next = appSettingsSchema.parse(settings);
+    await this.persist('settings.json', next);
+    this.settings = next;
   }
 
   private async readJson(fileName: string, missing?: unknown): Promise<unknown> {

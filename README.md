@@ -257,7 +257,7 @@ Its sections share one navigation bar with slim separators:
 | Repairs | Work every problem report (broken, can't find it, running low) and due maintenance from open to in progress to fixed or done |
 | Maintenance | Every equipment maintenance schedule, soonest due first, with who did each task and their notes |
 | Recycle bin | Retired items, restorable — nothing is ever destroyed |
-
+| Settings | App-wide switches. **AI features** turns Ask and the Project Assistant on or off for everyone; when off, the home page is search-only and `/api/assistant/recommend` returns 403 |
 In **Locations**, each branch of the tree below the map starts collapsed.
 Use its chevron to expand or collapse children; collapsing keeps any draft edit.
 Rename/move, delete, save, cancel, and add use icons with tooltips and accessible
@@ -296,14 +296,18 @@ editable name. **Stations such as Roland or Laser do not have letter codes**
 and do not consume letters from the available pool. Existing table letters are
 preserved; new codes fill unused letters, then continue with AA, AB, and so on.
 
-Drawers, bins, and shelves are terminal: they cannot contain other locations,
-and neither the tree nor selection panel offers a child-creation button for them.
+Drawers, bins, shelves, and **ground** are storage locations under a table,
+desk, workbench, cabinet, or station. Use **Ground** for things kept on the
+floor at that spot (for example, under Table J). Storage is terminal: it cannot contain other locations,
+and neither the tree nor selection panel offers a child-creation button for it.
 They share one number sequence across their enclosing table/station.
 **Desk A → Drawer 3** is **A3**,
 and a bin elsewhere under Desk A cannot also use 3. Codes appear in the tree,
-child lists, location paths, search, and item details. Storage names are
-generated on both create and edit; submitting a custom name or number does not
-override the server assignment. Same-table moves retain their number; moving
+child lists, location paths, search, and item details. Storage locations can be
+renamed (for example **Glue drawer (J2)**), but the code is server-owned:
+submitting a number never changes it. A blank or default name such as
+**Drawer 2** follows type and number changes; ground defaults to **Ground**.
+Same-table moves retain their number; moving
 a storage location under another table assigns its next available destination number.
 Station storage retains its numbers and uses the station name in its path,
 such as **Roland → Drawer 3**, without a letter-based short code.
@@ -382,8 +386,11 @@ Choices within a column match **any** selected value;
 different columns combine with **AND**. Selecting a location includes its
 sub-locations. No choices means no restriction for that column. Name stays a text
 search; **Clear filter** clears one column without resetting the others.
-**Reset filters** shows all rows again. Select-all applies only to the filtered
-rows; filtered-out items are unchecked, while sorting preserves the selection.
+**Reset filters** shows all rows again. Sorting and filtering preserve the
+selection: checked items that don't match the current filters stay in the grid
+(dimmed, with a note above the table) so you can build a selection across
+several filters. An unchecked one stays until the filters change again.
+Select-all applies to the rows shown.
 The recycle bin also has a sortable deletion-date column (newest first by default).
 Headers stay visible while scrolling through the grid.
 
@@ -405,10 +412,12 @@ location, including room changes and inherited surface locations. Room tabs
 above the map let you browse another room without changing the item. Click a
 shape to change the draft location; location search also switches the map to
 the chosen location's room. There is no separate **Choose on map** button in the
-item editor. Changes are only saved with **Save changes** or **Create item**.
+item editor. Changes are only saved with the save icon (**Save changes**, or **Create item** for a new item).
+The save and cancel icon buttons sit in a footer that stays pinned to the bottom
+of the screen while the form scrolls.
 
 The location column filter also offers **Choose on map**. Click shapes to toggle
-multiple locations, including across rooms, then **Close map**. Like the existing
+multiple locations, including across rooms, then close the map with its × icon (**Close map**). Like the existing
 filter list, changes apply immediately and include sub-locations; they never move
 items. This works in both Items and the recycle bin.
 
@@ -421,6 +430,13 @@ does not change it, and Escape or leaving the field restores its displayed path.
 Parent pickers include **Top level (no parent)** and exclude the location being
 edited and its descendants. All matching locations are reachable by scrolling.
 
+Before you type, item location pickers (**Move to**, the item editor, and
+bulk-entry defaults) open inside the current selection: **Table D** lists Table D
+and its drawers, and a drawer lists its sibling drawers. The first row,
+**‹ Back to …**, widens the list one level at a time, ending at all locations.
+Typing always searches every location. Parent pickers in the location editor
+always open on the full list.
+
 **Delete never permanently destroys an item.** It sets a `retiredAt` timestamp;
 the record and its id survive, because the assistant grounds recommendations on
 ids and a reused id would resolve to the wrong physical object. There is
@@ -431,7 +447,9 @@ retire the same way. `isRetired` in `packages/shared` is the one predicate used
 by search, assistant candidates, and the bin.
 
 **New item** and **Bulk entry** sit in the Items view header beside the title and
-item count. **Bulk entry** expands inline below the header and above the grid,
+item count. A new item starts with no kind and no categories: choose
+**Equipment** or **Consumable** and at least one category before **Create item**.
+**Bulk entry** expands inline below the header and above the grid,
 rather than opening a separate page. Collapsing it keeps any unsubmitted rows
 while you stay on Items.
 It takes one item per line — `name, kind, status/stock, training, tags`
@@ -439,7 +457,9 @@ It takes one item per line — `name, kind, status/stock, training, tags`
 picked in the form. A live preview shows exactly what will be created, and the
 batch is committed in a single write or not at all.
 **Default categories** accepts multiple selections and applies the complete set
-to every new row.
+to every new row. Bulk entry also preselects nothing: choose at least one default
+category, and either a **Default kind** or a kind on each line. Lines with no kind
+and no default are flagged in the preview.
 
 ### Navigation and bookmarks
 
@@ -461,6 +481,7 @@ Navigation uses real URLs and browser history:
 | `/manage/repairs` | Repair queue (`fixed=1` includes fixed and done entries); old `/manage/flags` links redirect here |
 | `/manage/maintenance` | Maintenance schedules and history |
 | `/manage/recycle-bin` | Recycle bin |
+| `/manage/settings` | App-wide settings, including the AI features toggle |
 
 Grid filters are query parameters (`q`, repeated `kind`, `category`, `location`,
 and `state`); sorting uses `sort` and `order=asc|desc`. `bulk=1` expands inline

@@ -24,7 +24,8 @@ import { EQUIPMENT_STATUSES, STOCK_LEVELS, TRAINING_LEVELS } from './schema.js';
  */
 
 export interface BulkDefaults {
-  kind: ItemKind;
+  /** Null when staff haven't chosen one; rows must then name their own kind. */
+  kind: ItemKind | null;
   categoryIds: string[];
   locationId: string;
   status: EquipmentStatus;
@@ -73,7 +74,7 @@ export function parseBulkItems(text: string, defaults: BulkDefaults): BulkParseR
       return;
     }
 
-    let kind: ItemKind = defaults.kind;
+    let kind = defaults.kind;
     if (kindCell) {
       const normalized = kindCell.toLowerCase();
       if (normalized !== 'equipment' && normalized !== 'consumable') {
@@ -81,6 +82,10 @@ export function parseBulkItems(text: string, defaults: BulkDefaults): BulkParseR
         return;
       }
       kind = normalized;
+    }
+    if (kind === null) {
+      rows.push({ lineNumber, raw, error: 'Choose a default kind, or add equipment or consumable to this line' });
+      return;
     }
 
     const tags = parseTags(tagsCell);
