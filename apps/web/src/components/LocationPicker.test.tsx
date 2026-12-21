@@ -1325,6 +1325,7 @@ test('sorting and filtering preserve checked items and pending edits', async () 
   await click(checkboxFor('Tool 2'));
   assert.deepEqual(gridNames().sort(), ['Solder', 'Tool 2']);
   assert.equal(host.querySelector('.bulk-bar'), null);
+  assert.equal(host.querySelector('.filter-kept-note'), null);
   await filterBy('Filter by status or stock', ['low', 'out']);
   assert.deepEqual(gridNames(), ['Solder']);
   assert.equal(writes.length, 0);

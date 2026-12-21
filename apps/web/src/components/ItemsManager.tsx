@@ -141,7 +141,7 @@ export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntr
           collator.compare(a.name, b.name) || collator.compare(a.item.id, b.item.id);
       });
   }, [catalog, filters, mode, sortKey, sortDirection, selected, kept]);
-  const outsideFilters = rows.filter((row) => !row.matchesFilters).length;
+  const outsideFilters = rows.filter((row) => !row.matchesFilters && selected.has(row.item.id)).length;
 
   const filterKey = JSON.stringify(filters);
   useEffect(() => {
@@ -520,7 +520,7 @@ export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntr
               <tr
                 key={item.id}
                 className={[selected.has(item.id) ? 'row-selected' : '', matchesFilters ? '' : 'row-outside-filter'].filter(Boolean).join(' ')}
-                title={matchesFilters ? undefined : 'Checked earlier; doesn\u2019t match the current filters'}
+                title={matchesFilters ? undefined : 'Doesn\u2019t match the current filters'}
               >
                 <td>
                   <label className="row-check">
