@@ -1018,7 +1018,7 @@ test('unchecking items discards pending edits without a separate Deselect button
   assert.equal(button('Save').disabled, true);
 });
 
-test('changing the selection or filtering away selected rows clears the old draft', async () => {
+test('changing the selection clears the old draft; filtering keeps checked rows', async () => {
   await render(createElement(ItemsManager, { catalog: multiCatalog, mode: 'live', onChanged: () => {} }));
   await click(checkboxFor('Vise'));
   await choose(combobox('Move to'));
@@ -1029,8 +1029,9 @@ test('changing the selection or filtering away selected rows clears the old draf
   const filter = host.querySelector<HTMLInputElement>('input[aria-label="Filter by name"]');
   assert.ok(filter);
   await type(filter, 'Solder');
-  assert.equal(host.querySelector('.bulk-bar strong')?.textContent, '1 selected');
-  assert.equal(button('Save').disabled, true);
+  assert.equal(host.querySelector('.bulk-bar strong')?.textContent, '2 selected');
+  assert.equal(checkboxFor('Vise').checked, true);
+  assert.equal(button('Save').disabled, false);
   assert.equal(writes.length, 0);
 });
 
@@ -1300,7 +1301,7 @@ test('column filters combine and select-all targets only the matching rows', asy
   assert.equal(button('Reset filters').disabled, true);
 });
 
-test('sorting preserves checked items and pending edits; filtering them out clears both', async () => {
+test('sorting and filtering preserve checked items and pending edits', async () => {
   await render(createElement(ItemsManager, { catalog: gridCatalog, mode: 'live', onChanged: () => {} }));
   await click(checkboxFor('Tool 2'));
   const selectAll = host.querySelector<HTMLInputElement>('.select-all input');
@@ -1313,9 +1314,19 @@ test('sorting preserves checked items and pending edits; filtering them out clea
   assert.equal(combobox('Move to').value, path('destination'));
   assert.equal(button('Save').disabled, false);
   await filterBy('Filter by status or stock', 'low');
-  assert.deepEqual(gridNames(), ['Solder']);
+  // Tool 2 doesn't match, but stays shown and checked with its draft.
+  assert.deepEqual(gridNames().sort(), ['Solder', 'Tool 2']);
+  assert.equal(checkboxFor('Tool 2').checked, true);
+  assert.ok(checkboxFor('Tool 2').closest('tr')?.classList.contains('row-outside-filter'));
+  assert.match(host.querySelector('.filter-kept-note')?.textContent ?? '', /1 checked item/);
+  assert.equal(host.querySelector('.bulk-bar strong')?.textContent, '1 selected');
+  assert.equal(combobox('Move to').value, path('destination'));
+  // Unchecking keeps the row until the filters change.
+  await click(checkboxFor('Tool 2'));
+  assert.deepEqual(gridNames().sort(), ['Solder', 'Tool 2']);
   assert.equal(host.querySelector('.bulk-bar'), null);
-  assert.equal(selectAll.indeterminate, false);
+  await filterBy('Filter by status or stock', ['low', 'out']);
+  assert.deepEqual(gridNames(), ['Solder']);
   assert.equal(writes.length, 0);
 });
 

@@ -382,8 +382,11 @@ Choices within a column match **any** selected value;
 different columns combine with **AND**. Selecting a location includes its
 sub-locations. No choices means no restriction for that column. Name stays a text
 search; **Clear filter** clears one column without resetting the others.
-**Reset filters** shows all rows again. Select-all applies only to the filtered
-rows; filtered-out items are unchecked, while sorting preserves the selection.
+**Reset filters** shows all rows again. Sorting and filtering preserve the
+selection: checked items that don't match the current filters stay in the grid
+(dimmed, with a note above the table) so you can build a selection across
+several filters. An unchecked one stays until the filters change again.
+Select-all applies to the rows shown.
 The recycle bin also has a sortable deletion-date column (newest first by default).
 Headers stay visible while scrolling through the grid.
 

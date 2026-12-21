@@ -74,6 +74,8 @@ const STATE_LABELS: Record<EquipmentStatus | StockLevel, string> = {
  */
 export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntry, onChanged }: Props): JSX.Element {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** Rows outside the filters unchecked since the filters last changed; kept so they don't vanish mid-click. */
+  const [kept, setKept] = useState<Set<string>>(new Set());
   const [params, setParams] = useSearchParams();
   const filters = useMemo((): Filters => ({
     name: params.get('q') ?? '',
@@ -121,13 +123,16 @@ export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntr
           deletedAt: item.retiredAt ?? '',
         };
       })
-      .filter((row) =>
-        row.name.toLowerCase().includes(nameQuery) &&
-        (!filters.locationIds.length || row.locationIds.some((id) => filters.locationIds.includes(id))) &&
-        (!filters.kinds.length || filters.kinds.includes(row.kind)) &&
-        (!filters.categoryIds.length || row.item.categoryIds.some((id) => filters.categoryIds.includes(id))) &&
-        (!filters.states.length || filters.states.includes(row.state)),
-      )
+      .map((row) => ({
+        ...row,
+        matchesFilters: row.name.toLowerCase().includes(nameQuery) &&
+          (!filters.locationIds.length || row.locationIds.some((id) => filters.locationIds.includes(id))) &&
+          (!filters.kinds.length || filters.kinds.includes(row.kind)) &&
+          (!filters.categoryIds.length || row.item.categoryIds.some((id) => filters.categoryIds.includes(id))) &&
+          (!filters.states.length || filters.states.includes(row.state)),
+      }))
+      // Checked items stay in the grid when a filter would hide them.
+      .filter((row) => row.matchesFilters || selected.has(row.item.id) || kept.has(row.item.id))
       .sort((a, b) => {
         const result = sortKey === 'state'
           ? collator.compare(STATE_LABELS[a.state], STATE_LABELS[b.state])
@@ -135,9 +140,15 @@ export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntr
         return (sortDirection === 'ascending' ? result : -result) ||
           collator.compare(a.name, b.name) || collator.compare(a.item.id, b.item.id);
       });
-  }, [catalog, filters, mode, sortKey, sortDirection]);
+  }, [catalog, filters, mode, sortKey, sortDirection, selected, kept]);
+  const outsideFilters = rows.filter((row) => !row.matchesFilters).length;
 
-  // Filtered-out rows must not remain targets of a bulk action. Sorting keeps the selection.
+  const filterKey = JSON.stringify(filters);
+  useEffect(() => {
+    setKept((current) => (current.size ? new Set() : current));
+  }, [filterKey]);
+
+  // Drop checked items that left this view entirely (e.g. retired or restored elsewhere).
   useEffect(() => {
     const visible = new Set(rows.map((row) => row.item.id));
     setSelected((current) => {
@@ -212,16 +223,20 @@ export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntr
     </th>
   );
 
-  const toggle = (id: string): void =>
+  const toggle = (id: string): void => {
+    if (selected.has(id)) setKept((current) => new Set(current).add(id));
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
 
-  const toggleAll = (): void =>
+  const toggleAll = (): void => {
+    if (allVisibleSelected) setKept((current) => new Set([...current, ...selected]));
     setSelected(allVisibleSelected ? new Set() : new Set(rows.map((row) => row.item.id)));
+  };
 
   const run = async (action: () => Promise<string>, deselectIds?: string[]): Promise<void> => {
     if (busy) return;
@@ -375,6 +390,12 @@ export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntr
 
       {error ? <p className="error" role="alert">{error}</p> : null}
       {note ? <p className="muted" role="status">{note}</p> : null}
+      {outsideFilters > 0 ? (
+        <p className="muted small filter-kept-note">
+          {outsideFilters === 1 ? '1 checked item doesn\u2019t' : `${outsideFilters} checked items don\u2019t`} match
+          {' '}the filters and stay shown until unchecked.
+        </p>
+      ) : null}
 
       <div
         className="item-table-scroll"
@@ -495,8 +516,12 @@ export function ItemsManager({ catalog, mode, onEditItem, onCreateItem, bulkEntr
                     mode === 'bin' ? 'The recycle bin is empty.' : 'No items in the catalog.'}
                 </td>
               </tr>
-            ) : rows.map(({ item, category, path, state }) => (
-              <tr key={item.id} className={selected.has(item.id) ? 'row-selected' : ''}>
+            ) : rows.map(({ item, category, path, state, matchesFilters }) => (
+              <tr
+                key={item.id}
+                className={[selected.has(item.id) ? 'row-selected' : '', matchesFilters ? '' : 'row-outside-filter'].filter(Boolean).join(' ')}
+                title={matchesFilters ? undefined : 'Checked earlier; doesn\u2019t match the current filters'}
+              >
                 <td>
                   <label className="row-check">
                     <input
