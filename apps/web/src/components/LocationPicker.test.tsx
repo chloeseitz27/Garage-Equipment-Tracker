@@ -178,10 +178,23 @@ test('a selected path is visible; every location remains reachable, including be
   const input = combobox('Location');
   assert.equal(input.value, path('bin-19'));
   await focus(input);
-  assert.equal(options().length, locations.length);
+  // A selected bin opens among its siblings, not the whole tree.
+  assert.match(options()[0]?.textContent ?? '', /Back to Main Shop.*Electronics Bench$/);
+  assert.equal(options().length, 1 + 1 + 20); // back row, Cabinet B, its 20 bins
+  assert.equal(options().some((node) => /Spare Shelf/.test(node.textContent ?? '')), false);
   assert.ok(document.getElementById(input.getAttribute('aria-controls') ?? ''));
   assert.ok(document.getElementById(input.getAttribute('aria-activedescendant') ?? ''));
   assert.equal(options().filter((node) => node.getAttribute('aria-selected') === 'true').length, 1);
+  // Backing out widens one level at a time, then to everything.
+  await act(() => options()[0]!.click());
+  assert.equal(options().length, 1 + 2 + 20);
+  assert.match(host.querySelector('[role="option"].highlighted')?.textContent ?? '', /Cabinet Bshelf$/);
+  await act(() => options()[0]!.click());
+  await act(() => options()[0]!.click());
+  assert.match(options()[0]?.textContent ?? '', /Main Shop/);
+  assert.equal(options().length, locations.length);
+  assert.equal(input.getAttribute('aria-expanded'), 'true');
+  assert.equal(writes.length, 0);
   await choose(input);
   assert.equal(input.value, path('destination'));
   assert.equal(input.getAttribute('aria-expanded'), 'false');

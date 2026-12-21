@@ -2244,6 +2244,14 @@ code {
   min-width: 0;
 }
 
+.picker-results button.picker-back:not(.highlighted) {
+  color: var(--muted);
+}
+
+.picker-results button.picker-back .picker-path::before {
+  content: '‹ ';
+}
+
 .picker-empty {
   padding: 0.6rem;
   color: var(--muted);

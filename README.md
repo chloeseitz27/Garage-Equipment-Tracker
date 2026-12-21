@@ -421,6 +421,13 @@ does not change it, and Escape or leaving the field restores its displayed path.
 Parent pickers include **Top level (no parent)** and exclude the location being
 edited and its descendants. All matching locations are reachable by scrolling.
 
+Before you type, item location pickers (**Move to**, the item editor, and
+bulk-entry defaults) open inside the current selection: **Table D** lists Table D
+and its drawers, and a drawer lists its sibling drawers. The first row,
+**‹ Back to …**, widens the list one level at a time, ending at all locations.
+Typing always searches every location. Parent pickers in the location editor
+always open on the full list.
+
 **Delete never permanently destroys an item.** It sets a `retiredAt` timestamp;
 the record and its id survive, because the assistant grounds recommendations on
 ids and a reused id would resolve to the wrong physical object. There is

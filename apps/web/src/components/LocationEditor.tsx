@@ -267,7 +267,7 @@ export function LocationEditor({ locations, location, parentId, onSaved, onCance
             </label>
             {location && !rootRoom ? (
               <LocationPicker
-                label="Parent location" locations={locations} allowRoot rootSelectable={candidate.kind === 'room'}
+                label="Parent location" locations={locations} allowRoot rootSelectable={candidate.kind === 'room'} scopeToSelection={false}
                 value={draft.parentId} disabled={busy}
                 excludedIds={[...getDescendantLocationIds(locations, location.id),
                   ...locations.filter((entry) => !childLocationKinds(locations, entry.id).includes(candidate.kind)).map((entry) => entry.id)]}

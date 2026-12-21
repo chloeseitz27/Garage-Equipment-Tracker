@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { formatLocationPath, getLocationPath, searchLocations, type Location } from '@garage/shared';
+import { formatLocationPath, getDescendantLocationIds, getLocationPath, searchLocations, type Location } from '@garage/shared';
 import { LocationMapDialog } from './LocationMapDialog.js';
 
 interface CommonProps {
@@ -10,6 +10,8 @@ interface CommonProps {
   label?: string;
   showMapButton?: boolean;
   rootSelectable?: boolean;
+  /** Open inside the current selection (Table D → its drawers) until the user types or backs out. Default true. */
+  scopeToSelection?: boolean;
 }
 
 type Props = CommonProps & (
@@ -21,6 +23,8 @@ interface PickerOption {
   id: string | null;
   label: string;
   kind?: Location['kind'];
+  /** Present on the "Back to …" row: widens the list to this scope instead of choosing. */
+  backTo?: string | null;
 }
 
 const ROOT_LABEL = 'Top level (no parent)';
@@ -34,6 +38,7 @@ export function LocationPicker(props: Props): JSX.Element {
     placeholder = 'Search locations…',
     label = 'Location',
     showMapButton = true,
+    scopeToSelection = true,
   } = props;
   // Search text is a draft. Only choosing an option changes the caller's value.
   const [query, setQuery] = useState<string | null>(null);
@@ -51,17 +56,51 @@ export function LocationPicker(props: Props): JSX.Element {
     return value ? formatLocationPath(getLocationPath(locations, value)) : '';
   }, [locations, value, props.allowRoot]);
 
+  /*
+    Before anything is typed, the list starts inside the current selection:
+    Table D shows Table D and its drawers. A leaf such as Drawer D3 shows its
+    siblings under Table D. "Back to …" widens it a level at a time.
+  */
+  const defaultScope = useMemo((): string | null => {
+    if (!scopeToSelection) return null;
+    const byId = new Map(locations.map((location) => [location.id, location]));
+    const selected = value ? byId.get(value) : undefined;
+    if (!selected) return null;
+    let scope = locations.some((location) => location.parentId === selected.id) ? selected.id : selected.parentId;
+    // Widen until the scope holds something choosable.
+    while (scope !== null && !getDescendantLocationIds(locations, scope).some((id) => !excludedIds?.includes(id))) {
+      scope = byId.get(scope)?.parentId ?? null;
+    }
+    return scope;
+  }, [locations, value, excludedIds, scopeToSelection]);
+  const [scopeOverride, setScopeOverride] = useState<string | null | undefined>(undefined);
+  const restoreHighlight = useRef<string | null | undefined>(undefined);
+  const scope = query === null ? (scopeOverride === undefined ? defaultScope : scopeOverride) : null;
+
   const matches = useMemo((): PickerOption[] => {
     // Build breadcrumbs before filtering, and keep every match reachable by scrolling.
-    const results: PickerOption[] = searchLocations(locations, query ?? '', locations.length)
+    let results: PickerOption[] = searchLocations(locations, query ?? '', locations.length)
       .filter((option) => !excludedIds?.includes(option.id));
+    if (scope !== null) {
+      const inScope = new Set(getDescendantLocationIds(locations, scope));
+      results = results.filter((option) => option.id !== null && inScope.has(option.id));
+      const parentId = locations.find((location) => location.id === scope)?.parentId ?? null;
+      results.unshift({
+        id: null,
+        backTo: parentId,
+        label: parentId === null
+          ? 'Back to all locations'
+          : `Back to ${formatLocationPath(getLocationPath(locations, parentId))}`,
+      });
+      return results;
+    }
     const tokens = (query ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const rootWords = ['top', 'level', 'no', 'parent'];
     if (props.allowRoot && props.rootSelectable !== false && tokens.every((token) => rootWords.some((word) => word.startsWith(token)))) {
       results.unshift({ id: null, label: ROOT_LABEL });
     }
     return results;
-  }, [locations, query, excludedIds, props.allowRoot, props.rootSelectable]);
+  }, [locations, query, scope, excludedIds, props.allowRoot, props.rootSelectable]);
 
   const expanded = open && !disabled;
   const activeIndex = Math.min(Math.max(highlight, 0), matches.length - 1);
@@ -70,12 +109,14 @@ export function LocationPicker(props: Props): JSX.Element {
   const close = (): void => {
     setOpen(false);
     setQuery(null);
+    setScopeOverride(undefined);
   };
 
   useEffect(() => {
     if (disabled) {
       setOpen(false);
       setQuery(null);
+      setScopeOverride(undefined);
     }
     if (disabled || !showMapButton) setMapOpen(false);
   }, [disabled, showMapButton]);
@@ -89,6 +130,7 @@ export function LocationPicker(props: Props): JSX.Element {
       if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
         setOpen(false);
         setQuery(null);
+        setScopeOverride(undefined);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -101,6 +143,23 @@ export function LocationPicker(props: Props): JSX.Element {
     else if (locationId !== null) props.onSelect(locationId);
     close();
   };
+
+  const pick = (option: PickerOption): void => {
+    if (option.backTo === undefined) {
+      choose(option.id);
+      return;
+    }
+    // Keep the location being backed out of highlighted in the wider list.
+    restoreHighlight.current = scope;
+    setScopeOverride(option.backTo);
+  };
+
+  useEffect(() => {
+    if (restoreHighlight.current === undefined) return;
+    const index = matches.findIndex((option) => option.backTo === undefined && option.id === restoreHighlight.current);
+    restoreHighlight.current = undefined;
+    setHighlight(Math.max(index, 0));
+  }, [matches]);
 
   const closeMap = (): void => {
     setMapOpen(false);
@@ -124,7 +183,7 @@ export function LocationPicker(props: Props): JSX.Element {
     if (event.key === 'Enter' && expanded) {
       event.preventDefault();
       const picked = matches[activeIndex];
-      if (picked) choose(picked.id);
+      if (picked) pick(picked);
       return;
     }
     if (event.key === 'Escape') {
@@ -192,17 +251,17 @@ export function LocationPicker(props: Props): JSX.Element {
             </li>
           ) : (
             matches.map((option, index) => (
-              <li key={option.id ?? 'root'} role="presentation">
+              <li key={option.backTo !== undefined ? 'back' : option.id ?? 'root'} role="presentation">
                 <button
                   id={`${listId}-${index}`}
                   type="button"
                   role="option"
                   tabIndex={-1}
-                  aria-selected={option.id === value}
-                  className={index === activeIndex ? 'highlighted' : ''}
+                  aria-selected={option.backTo === undefined && option.id === value}
+                  className={[index === activeIndex ? 'highlighted' : '', option.backTo !== undefined ? 'picker-back' : ''].filter(Boolean).join(' ')}
                   // Keep keyboard focus on the combobox while clicking an option.
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(option.id)}
+                  onClick={() => pick(option)}
                   onMouseEnter={() => setHighlight(index)}
                 >
                   <span className="picker-path">{option.label}</span>
