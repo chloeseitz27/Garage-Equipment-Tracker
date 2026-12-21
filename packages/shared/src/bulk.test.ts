@@ -96,3 +96,11 @@ test('line numbers refer to the pasted text, including skipped lines', () => {
   const bad = result.rows.find((row) => row.error);
   assert.equal(bad?.lineNumber, 4);
 });
+
+test('without a default kind, lines must name their own kind', () => {
+  const result = parseBulkItems('Hammer\nTape, consumable', { ...defaults, kind: null });
+  assert.equal(result.errorCount, 1);
+  assert.match(result.rows[0]?.error ?? '', /Choose a default kind/);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0]?.kind, 'consumable');
+});

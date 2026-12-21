@@ -37,8 +37,9 @@ Blue Painters Tape, consumable, low, , tape; masking`;
  */
 export function BulkEntry({ categories, locations, onCreated }: Props): JSX.Element {
   const [text, setText] = useState('');
-  const [kind, setKind] = useState<ItemKind>('equipment');
-  const [categoryIds, setCategoryIds] = useState<string[]>(categories[0] ? [categories[0].id] : []);
+  // No preselection: staff must choose a kind (here or per line) and categories.
+  const [kind, setKind] = useState<ItemKind | null>(null);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [locationId, setLocationId] = useState(locations[0]?.id ?? '');
   const [status, setStatus] = useState<(typeof EQUIPMENT_STATUSES)[number]>('available');
   const [stockLevel, setStockLevel] = useState<(typeof STOCK_LEVELS)[number]>('in-stock');
@@ -93,7 +94,8 @@ export function BulkEntry({ categories, locations, onCreated }: Props): JSX.Elem
       <div className="field-row">
         <label>
           Default kind
-          <select value={kind} onChange={(event) => setKind(event.target.value as ItemKind)}>
+          <select value={kind ?? ''} onChange={(event) => setKind(event.target.value as ItemKind)}>
+            {kind === null ? <option value="" disabled>Choose…</option> : null}
             <option value="equipment">Equipment</option>
             <option value="consumable">Consumable</option>
           </select>
@@ -117,7 +119,7 @@ export function BulkEntry({ categories, locations, onCreated }: Props): JSX.Elem
       </div>
 
       <div className="field-row">
-        {kind === 'equipment' ? (
+        {kind !== 'consumable' ? (
           <>
             <label>
               Default status
@@ -150,7 +152,8 @@ export function BulkEntry({ categories, locations, onCreated }: Props): JSX.Elem
               </select>
             </label>
           </>
-        ) : (
+        ) : null}
+        {kind !== 'equipment' ? (
           <label>
             Default stock level
             <select
@@ -164,7 +167,7 @@ export function BulkEntry({ categories, locations, onCreated }: Props): JSX.Elem
               ))}
             </select>
           </label>
-        )}
+        ) : null}
       </div>
 
       <label>
@@ -222,6 +225,8 @@ export function BulkEntry({ categories, locations, onCreated }: Props): JSX.Elem
         </button>
         {parsed.errorCount > 0 ? (
           <span className="hint">Fix the flagged lines first — the batch is added all at once.</span>
+        ) : parsed.items.length > 0 && categoryIds.length === 0 ? (
+          <span className="hint">Choose at least one default category.</span>
         ) : null}
       </div>
     </div>

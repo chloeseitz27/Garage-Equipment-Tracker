@@ -448,7 +448,9 @@ It takes one item per line — `name, kind, status/stock, training, tags`
 picked in the form. A live preview shows exactly what will be created, and the
 batch is committed in a single write or not at all.
 **Default categories** accepts multiple selections and applies the complete set
-to every new row.
+to every new row. Bulk entry also preselects nothing: choose at least one default
+category, and either a **Default kind** or a kind on each line. Lines with no kind
+and no default are flagged in the preview.
 
 ### Navigation and bookmarks
 

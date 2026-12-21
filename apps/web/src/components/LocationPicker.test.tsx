@@ -318,6 +318,10 @@ test('bulk-entry location defaults are retained and used for every submitted row
   assert.ok(rows);
   await type(rows, 'Vise\nTape, consumable');
   assert.equal(writes.length, 0);
+  // Nothing is preselected: the kindless line is flagged and Add stays disabled.
+  assert.match(host.querySelector('.preview')?.textContent ?? '', /Choose a default kind/);
+  assert.equal(button('Add 1 item(s)').disabled, true);
+  await chooseBulkDefaults();
   await click(button('Add 2 item(s)'));
   assert.equal(writes[0]?.url, '/api/items/bulk');
   assert.deepEqual((writes[0]?.body.items as Array<{ locationId: string }>).map((row) => row.locationId),
@@ -769,6 +773,17 @@ const chooseKind = async (kind: 'equipment' | 'consumable'): Promise<void> => {
     select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
   });
 };
+/** Bulk entry preselects nothing; pick a default kind and, optionally, default categories. */
+const chooseBulkDefaults = async (categoryIds: string[] = ['tools']): Promise<void> => {
+  const select = [...host.querySelectorAll('label')]
+    .find((node) => node.textContent?.trim().startsWith('Default kind'))?.querySelector('select');
+  assert.ok(select, 'Missing Default kind');
+  await act(() => {
+    select.value = 'equipment';
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  if (categoryIds.length) await setCategories(categoryIds, 'Default categories');
+};
 
 test('new items can save multiple categories and require at least one', async () => {
   await render(createElement(ItemEditor, {
@@ -840,7 +855,8 @@ test('bulk-entry applies every default category to equipment and consumables', a
   const rows = host.querySelector<HTMLTextAreaElement>('textarea');
   assert.ok(rows);
   await type(rows, 'Vise\nTape, consumable');
-  await setCategories([], 'Default categories');
+  await chooseBulkDefaults([]);
+  assert.match(button('Default categories').textContent ?? '', /^(?!.*Tools)/);
   assert.equal(button('Add 2 item(s)').disabled, true);
   await setCategories(['tools', 'materials'], 'Default categories');
   assert.match(host.querySelector('.preview')?.textContent ?? '', /Tools, Materials/);
@@ -1546,6 +1562,7 @@ test('inline Bulk entry retains drafts when collapsed and submits without leavin
   const rows = section.querySelector<HTMLTextAreaElement>('.bulk-input');
   assert.ok(rows);
   await type(rows, 'New drill\nNew tape, consumable');
+  await chooseBulkDefaults();
   await choose(combobox('Default location'));
   await click(toggle);
   assert.equal(section.hidden, true);
@@ -2710,6 +2727,7 @@ test('new items and bulk-entry rows save locations picked on a map', async () =>
   assert.equal(writes[0]?.url, '/api/items');
   assert.equal(writes[0]?.body.locationId, 'table-a');
   await render(createElement(BulkEntry, { categories, locations: mapLocations, onCreated: () => {} }));
+  await chooseBulkDefaults();
   await click(button('Default location: choose on map'));
   await clickShape(pickerShape('Table A'));
   const rows = host.querySelector('textarea');
